@@ -8,7 +8,8 @@ import {
   Crosshair,
   Navigation,
   Menu,
-  MapPin
+  MapPin,
+  Bus
 } from 'lucide-react';
 import MapArea from './components/MapArea';
 import SearchModal from './components/SearchModal';
@@ -22,6 +23,8 @@ import StopLiveModal from './components/StopLiveModal';
 import ShareLocationModal from './components/ShareLocationModal';
 import WalkGuidance from './components/WalkGuidance';
 import { calculateSmartRoute } from './data/routes';
+import { etusLines } from './data/db';
+import { getLineBuses } from './services/kentkart';
 import { savePlace } from './lib/savedPlaces';
 import { buildShareUrl, parseShareTarget } from './lib/shareLink';
 import { getLineColor } from './lib/lineColors';
@@ -44,6 +47,7 @@ export default function App() {
   const [homeMenuOpen, setHomeMenuOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [busLiveOpen, setBusLiveOpen] = useState(false);
+  const [liveVehicles, setLiveVehicles] = useState(null); // { code, color, vehicles, updatedAt }
   const [stopLiveOpen, setStopLiveOpen] = useState(false);
 
   // Locations State
@@ -448,6 +452,50 @@ export default function App() {
     showToast(`"${toLocation.name || 'Hedef'}" kaydedildi.`, 'success');
   };
 
+  // Otobüs Nerede → "Araçları haritada göster": hattın tüm araçlarını haritada tut.
+  const handleShowVehicles = useCallback(({ code, color }) => {
+    setBusLiveOpen(false);
+    setLiveVehicles({ code, color, vehicles: [], updatedAt: 0 });
+  }, []);
+
+  // Katman açıkken 20 sn'de bir tüm yönlerin araçlarını yenile.
+  useEffect(() => {
+    if (!liveVehicles?.code) return undefined;
+    const line = etusLines[liveVehicles.code];
+    if (!line) return undefined;
+
+    let cancelled = false;
+    const load = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const lists = await Promise.all(
+          (line.directions || []).map((_, idx) => getLineBuses({ code: line.code, direction: idx }))
+        );
+        if (cancelled) return;
+        const vehicles = lists.flatMap((buses, idx) =>
+          (buses || [])
+            .filter((b) => Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)))
+            .map((b) => ({
+              lat: Number(b.lat),
+              lon: Number(b.lng),
+              dirLabel: String(line.directions[idx]?.headSign || '').split(' - ').pop()
+            }))
+        );
+        setLiveVehicles((prev) => (prev ? { ...prev, vehicles, updatedAt: Date.now() } : prev));
+      } catch {
+        // Canlı veri alınamadı: mevcut işaretler yerinde kalsın.
+      }
+    };
+
+    load();
+    const timer = setInterval(load, 20000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveVehicles?.code]);
+
   // Map click handler: only active after "Haritadan Seç"
   const handleMapClick = async (lat, lon) => {
     if (!mapSelectionMode) return;
@@ -574,6 +622,7 @@ export default function App() {
         setIsFollowing={setIsFollowing}
         routeSheetMinimized={routeSheetMinimized}
         walkFit={walkFit}
+        liveVehicles={liveVehicles}
         onMapClick={handleMapClick}
       />
 
@@ -588,6 +637,19 @@ export default function App() {
                 : 'Haritada varış noktasını seç'}
           </span>
           <button onClick={() => setMapSelectionMode(null)}>İptal</button>
+        </div>
+      )}
+
+      {liveVehicles && (
+        <div className="map-select-banner">
+          <Bus size={15} />
+          <span>
+            {liveVehicles.code} · {liveVehicles.vehicles.length} araç canlı
+            {liveVehicles.updatedAt
+              ? ` · ${new Date(liveVehicles.updatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`
+              : ''}
+          </span>
+          <button onClick={() => setLiveVehicles(null)}>Kapat</button>
         </div>
       )}
 
@@ -813,6 +875,7 @@ export default function App() {
         isOpen={busLiveOpen}
         onClose={() => setBusLiveOpen(false)}
         userLocation={liveLocation}
+        onShowVehicles={handleShowVehicles}
       />
 
       {/* 8c. Stop Live Modal */}

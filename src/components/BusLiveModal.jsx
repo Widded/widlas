@@ -64,7 +64,7 @@ const lineSort = (a, b) => {
   return na - nb || a.code.localeCompare(b.code, 'tr');
 };
 
-export default function BusLiveModal({ isOpen, onClose, userLocation, initialLineCode = null }) {
+export default function BusLiveModal({ isOpen, onClose, userLocation, initialLineCode = null, onShowVehicles }) {
   const [selectedCode, setSelectedCode] = useState(null);
   const [activeDir, setActiveDir] = useState(0);
   const [query, setQuery] = useState('');
@@ -636,6 +636,18 @@ export default function BusLiveModal({ isOpen, onClose, userLocation, initialLin
                       </div>
                     )}
                   </div>
+                )}
+
+                {onShowVehicles && liveDirections.some((d) => (d.busesOnRoute || 0) > 0) && (
+                  <button
+                    type="button"
+                    className="bus-live-show-map"
+                    style={{ '--line-color': color }}
+                    onClick={() => onShowVehicles({ code: line.code, color })}
+                  >
+                    <MapPin size={15} />
+                    Araçları haritada göster
+                  </button>
                 )}
               </>
             )}

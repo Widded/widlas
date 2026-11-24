@@ -535,6 +535,28 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+/* "Araçları haritada göster" — seçili hat kartının altındaki aksiyon */
+.bus-live-show-map {
+  margin: 0 16px 12px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line-color, var(--border-color));
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bus-live-show-map:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
 .bus-live-state {
   margin: 16px;
   padding: 22px 16px;
@@ -781,6 +803,7 @@
   .bus-live-stop,
   .bus-live-result,
   .bus-live-empty,
+  .bus-live-show-map,
   .bus-live-state {
     margin-left: 20px;
     margin-right: 20px;

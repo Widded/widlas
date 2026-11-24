@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Polyline, Popup, CircleMarker, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { allStopsDB } from '../data/db';
@@ -493,6 +493,25 @@ function WalkFitter({ walkFit }) {
   return null;
 }
 
+// Canlı araç katmanı açıldığında bir kez araçlara sığdır (her yenilemede zıplamasın).
+function LiveVehiclesFitter({ liveVehicles }) {
+  const map = useMap();
+  const fittedRef = useRef('');
+
+  useEffect(() => {
+    const vehicles = liveVehicles?.vehicles || [];
+    if (!vehicles.length) return;
+    if (fittedRef.current === liveVehicles.code) return;
+    fittedRef.current = liveVehicles.code;
+
+    const bounds = L.latLngBounds(vehicles.map((v) => [v.lat, v.lon]));
+    if (!bounds.isValid()) return;
+    map.fitBounds(bounds.pad(0.25), { maxZoom: 15, animate: true });
+  }, [liveVehicles, map]);
+
+  return null;
+}
+
 const MapArea = React.memo(function MapArea({
   mapCenter = [41.6771, 26.5557],
   mapZoom = 14,
@@ -513,6 +532,7 @@ const MapArea = React.memo(function MapArea({
   recenterTarget = null,
   routeSheetMinimized = false,
   walkFit = null,
+  liveVehicles = null,
   onMapClick
 }) {
   const mapRef = useRef(null);
@@ -644,6 +664,7 @@ const MapArea = React.memo(function MapArea({
         <MapInteractionHandler onMapClick={onMapClick} setIsFollowing={setIsFollowing} />
         <MapResizeObserver />
         <WalkFitter walkFit={walkFit} />
+        <LiveVehiclesFitter liveVehicles={liveVehicles} />
         <MapAutoFitter
           activeRoute={activeRoute}
           activeLineData={activeLineData}
@@ -701,6 +722,30 @@ const MapArea = React.memo(function MapArea({
           <>
             <Polyline positions={walkingPathEnd} pathOptions={{ color: 'rgba(15, 23, 42, 0.55)', weight: 6, dashArray: '5, 7', lineCap: 'round' }} />
             <Polyline positions={walkingPathEnd} pathOptions={{ color: '#FFFFFF', weight: 3, dashArray: '5, 7', lineCap: 'round', opacity: 0.95 }} />
+          </>
+        )}
+
+        {/* 4b. Canlı otobüs işaretleri (Otobüs Nerede → Araçları göster) */}
+        {liveVehicles?.vehicles?.length > 0 && (
+          <>
+            {liveVehicles.vehicles.map((v, idx) => (
+              <CircleMarker
+                key={`live_bus_${idx}_${Math.round(v.lat * 1e5)}_${Math.round(v.lon * 1e5)}`}
+                center={[v.lat, v.lon]}
+                radius={8}
+                pathOptions={{
+                  color: '#0b1220',
+                  weight: 2,
+                  fillColor: liveVehicles.color || '#3B82F6',
+                  fillOpacity: 1
+                }}
+              >
+                <Popup>
+                  <b>{liveVehicles.code}</b>
+                  {v.dirLabel ? ` · ${v.dirLabel}` : ''}
+                </Popup>
+              </CircleMarker>
+            ))}
           </>
         )}
 
