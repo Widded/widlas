@@ -454,10 +454,11 @@ export const calculateSmartRoute = async (fromLat, fromLon, toLat, toLon) => {
   // Toplam süreye (yürüme + otobüs + bekleme) göre en hızlıdan yavaşa sırala
   allRoutes.sort((a, b) => a.totalTime - b.totalTime);
 
-  // Aynı hat kombinasyonlarını eleyerek sadece en iyi varyasyonları tut
+  // Aynı hat kombinasyonunun en iyi varyasyonunu tut (aynı hattın onlarca
+  // durak varyasyonu listeyi doldurmasın).
   const uniqueLines = [];
   const lineCodesSeen = new Set();
-  
+
   for (const pr of allRoutes) {
     if (!lineCodesSeen.has(pr.name)) {
       uniqueLines.push(pr);
@@ -465,8 +466,14 @@ export const calculateSmartRoute = async (fromLat, fromLon, toLat, toLon) => {
     }
   }
 
-  // En mantıklı ilk 15 rotayı al (Artık UI'da gruplandığı için fazla sonuç göstermek sorun yaratmaz)
-  const topRoutes = uniqueLines.slice(0, 15);
+  // Tüm direkt hatları garanti et (2A/2B/5A gibi yavaş ama gerçek seçenekler
+  // kesilmesin), üstüne en iyi aktarmaları ekle.
+  const directs = uniqueLines.filter((r) => !r.isTransfer && !r.isWalkOnly);
+  const transfers = uniqueLines.filter((r) => r.isTransfer);
+  const walkOnly = uniqueLines.filter((r) => r.isWalkOnly);
+
+  const topRoutes = [...directs, ...transfers.slice(0, 12)].sort((a, b) => a.totalTime - b.totalTime);
+  topRoutes.push(...walkOnly);
 
   const bestRoute = uniqueLines[0];
 

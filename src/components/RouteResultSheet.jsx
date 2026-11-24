@@ -47,9 +47,7 @@ export default function RouteResultSheet({
   }, [routes]);
 
   const sortedRoutes = useMemo(
-    () => [...indexedRoutes]
-      .sort((a, b) => (a.totalTime || 0) - (b.totalTime || 0))
-      .slice(0, 6),
+    () => [...indexedRoutes].sort((a, b) => (a.totalTime || 0) - (b.totalTime || 0)),
     [indexedRoutes]
   );
 
