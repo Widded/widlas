@@ -480,6 +480,52 @@ function AttributionPrefix() {
   return null;
 }
 
+// Koyu temayı tile'ın doğal 512px çözünürlüğünde uygular.
+// Doğrudan <img> üzerindeki CSS filtresi, tile 256px'e küçültüldükten sonra
+// çalıştığı için harita yazıları bulanıklaşıyordu.
+const DarkTileLayerClass = L.TileLayer.extend({
+  createTile(coords, done) {
+    const tile = document.createElement('canvas');
+    const size = this.getTileSize();
+    tile.width = size.x * 2;
+    tile.height = size.y * 2;
+
+    const img = new Image();
+    img.onload = () => {
+      const ctx = tile.getContext('2d');
+      const filter = 'invert(1) hue-rotate(180deg) saturate(0.45) brightness(1.18) contrast(0.92)';
+      if ('filter' in ctx) {
+        ctx.filter = filter;
+      } else {
+        // Eski Safari: canvas filtresi yoksa tile elementine CSS filtresi uygula.
+        tile.style.filter = filter;
+      }
+      ctx.drawImage(img, 0, 0, tile.width, tile.height);
+      done(null, tile);
+    };
+    img.onerror = (err) => done(err, tile);
+    img.src = this.getTileUrl(coords);
+    return tile;
+  }
+});
+
+function DarkFilterTileLayer({ url }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const layer = new DarkTileLayerClass(url, {
+      maxZoom: 20,
+      attribution: '&copy; Google'
+    });
+    layer.addTo(map);
+    return () => {
+      map.removeLayer(layer);
+    };
+  }, [map, url]);
+
+  return null;
+}
+
 const MapArea = React.memo(function MapArea({
   mapCenter = [41.6771, 26.5557],
   mapZoom = 14,
@@ -509,10 +555,12 @@ const MapArea = React.memo(function MapArea({
 
   // Uydu Google'da kalır. Standart görünüm Google tile'larıdır; koyu tema
   // CSS filtresiyle verilir (aşağıda .map-dark-filter), anahtar gerekmez.
+  // scale=2: 512px tile iste; 256px tile'lar harita yazılarını bulanıklaştırıyordu.
   const isSatellite = mapType === 'Uydu';
+  const retina = '&scale=2';
   const tileUrl = isSatellite
-    ? 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
-    : 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
+    ? `https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}${retina}`
+    : `https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}${retina}`;
 
   // User live location icon
   const userLiveIcon = useMemo(() => {
@@ -623,12 +671,16 @@ const MapArea = React.memo(function MapArea({
         preferCanvas={true}
         ref={mapRef}
       >
-        <TileLayer
-          key={mapType}
-          url={tileUrl}
-          maxZoom={20}
-          attribution="&copy; Google"
-        />
+        {isSatellite ? (
+          <TileLayer
+            key={mapType}
+            url={tileUrl}
+            maxZoom={20}
+            attribution="&copy; Google"
+          />
+        ) : (
+          <DarkFilterTileLayer url={tileUrl} />
+        )}
 
         <AttributionPrefix />
 

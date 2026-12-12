@@ -97,12 +97,10 @@ html, body {
   font-family: inherit !important;
 }
 
-/* Google'ın açık tile'larını koyu temaya çevirir: ters + renk döndürme,
-   sonra doygunluğu kısıp arayüzle uyumlu gece tonuna getirir (su lacivert,
-   parklar koyu yeşil, zemin sıcak koyu gri kalır).
-   Uydu görünümünde uygulanmaz (MapArea'da className ile ayrılır). */
-.map-dark-filter .leaflet-tile {
-  filter: invert(1) hue-rotate(180deg) saturate(0.45) brightness(1.18) contrast(0.92);
+/* Koyu tema tile'ın kendisinde (MapArea/DarkTileLayerClass) uygulanır;
+   burada tekrar filtrelemek yazıları bulanıklaştırıyordu. */
+.map-dark-filter {
+  background: #090B0F;
 }
 
 .leaflet-control-zoom {
