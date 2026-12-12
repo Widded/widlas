@@ -9,7 +9,9 @@ import {
   Navigation,
   Menu,
   MapPin,
-  Bus
+  Bus,
+  History,
+  ChevronRight
 } from 'lucide-react';
 import MapArea from './components/MapArea';
 import SearchModal from './components/SearchModal';
@@ -23,9 +25,10 @@ import StopLiveModal from './components/StopLiveModal';
 import ShareLocationModal from './components/ShareLocationModal';
 import WalkGuidance from './components/WalkGuidance';
 import { calculateSmartRoute } from './data/routes';
-import { etusLines } from './data/db';
-import { getLineBuses } from './services/kentkart';
+import { etusLines, allStopsDB } from './data/db';
+import { getLineBuses, getNearestBus } from './services/kentkart';
 import { savePlace } from './lib/savedPlaces';
+import { loadRecentPlaces, addRecentPlace } from './lib/recentPlaces';
 import { buildShareUrl, parseShareTarget } from './lib/shareLink';
 import { copyText } from './lib/copyText';
 import { getLineColor } from './lib/lineColors';
@@ -36,6 +39,15 @@ import {
 } from './services/api';
 import useLiveLocation from './hooks/useLiveLocation';
 import './index.css';
+
+const distanceMeters = (lat1, lon1, lat2, lon2) => {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
 
 export default function App() {
   // Navigation & UI Modals
@@ -50,6 +62,11 @@ export default function App() {
   const [busLiveOpen, setBusLiveOpen] = useState(false);
   const [liveVehicles, setLiveVehicles] = useState(null); // { code, color, vehicles, updatedAt }
   const [stopLiveOpen, setStopLiveOpen] = useState(false);
+
+  // Home: son hedefler + en yakın durak (konum varsa)
+  const [recentPlaces, setRecentPlaces] = useState(() => loadRecentPlaces());
+  const [nearbyStop, setNearbyStop] = useState(null);
+  const [nearbyEta, setNearbyEta] = useState([]);
 
   // Locations State
   const [fromLocation, setFromLocation] = useState({ name: '', lat: null, lon: null });
@@ -202,6 +219,7 @@ export default function App() {
       return;
     }
 
+    setRecentPlaces(addRecentPlace(to));
     setLoading(true);
     // Clear any previous line preview
     setActiveLineData(null);
@@ -515,7 +533,65 @@ export default function App() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [liveVehicles?.code]);
 
-  // Map click handler: only active after "Haritadan Seç"
+  // Ev ekranı: konum varsa en yakın durağı bul (rota/harita seçimi açıkken gizle).
+  useEffect(() => {
+    if (!liveLocation?.lat || !liveLocation?.lon || searchResults || activeLineData || mapSelectionMode) {
+      // oxlint-disable-next-line react/set-state-in-effect
+      setNearbyStop(null);
+      return;
+    }
+
+    let best = null;
+    Object.values(allStopsDB).forEach((stop) => {
+      if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) return;
+      const distance = distanceMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon);
+      if (!best || distance < best.distance) best = { stop, distance };
+    });
+
+    // oxlint-disable-next-line react/set-state-in-effect
+    setNearbyStop(best && best.distance < 900 ? best : null);
+  }, [liveLocation?.lat, liveLocation?.lon, searchResults, activeLineData, mapSelectionMode]);
+
+  // En yakın durağa yaklaşan ilk iki hattın canlı ETA'sı (gelmezse statik rozet).
+  useEffect(() => {
+    const stop = nearbyStop?.stop;
+    if (!stop?.id) {
+      // oxlint-disable-next-line react/set-state-in-effect
+      setNearbyEta([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setNearbyEta([]);
+
+    getNearestBus({ stopId: stop.id, lat: stop.lat, lng: stop.lon })
+      .then((json) => {
+        if (cancelled) return;
+        const soonest = new Map();
+        (json.busList || []).forEach((bus) => {
+          const code = String(bus.displayRouteCode || '');
+          const eta = Number(bus.timeDiff);
+          if (!code || !Number.isFinite(eta) || eta < 0) return;
+          const prev = soonest.get(code);
+          if (prev == null || eta < prev) soonest.set(code, eta);
+        });
+        setNearbyEta(
+          [...soonest.entries()]
+            .sort((a, b) => a[1] - b[1])
+            .slice(0, 2)
+            .map(([code, eta]) => ({ code, eta }))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setNearbyEta([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [nearbyStop?.stop]);
+
+
   const handleMapClick = async (lat, lon) => {
     if (!mapSelectionMode) return;
 
@@ -694,6 +770,54 @@ export default function App() {
                 </span>
               </button>
             </div>
+
+            {recentPlaces.length > 0 && (
+              <div className="home-recent-row">
+                {recentPlaces.slice(0, 3).map((place, idx) => (
+                  <button
+                    type="button"
+                    key={`recent_${idx}_${place.name}`}
+                    className="home-recent-chip"
+                    onClick={() => handleSelectLocation(place, 'to')}
+                    title={place.name}
+                  >
+                    <History size={12} />
+                    <span>{place.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {nearbyStop && (
+              <button
+                type="button"
+                className="home-nearby-card"
+                onClick={() => setStopLiveOpen(true)}
+                aria-label={`En yakın durak: ${nearbyStop.stop.name}`}
+              >
+                <span className="home-nearby-icon">
+                  <MapPin size={15} />
+                </span>
+                <span className="home-nearby-main">
+                  <b>{nearbyStop.stop.name}</b>
+                  <small>
+                    {Math.round(nearbyStop.distance)} m · ~{Math.max(1, Math.round(nearbyStop.distance / 70))} dk yürüme
+                  </small>
+                </span>
+                <span className="home-nearby-lines">
+                  {(nearbyEta.length
+                    ? nearbyEta
+                    : (nearbyStop.stop.routes || []).slice(0, 2).map((code) => ({ code, eta: null }))
+                  ).map(({ code, eta }) => (
+                    <span className="home-nearby-line" key={`nearby_${code}`}>
+                      <b style={{ backgroundColor: getLineColor(code) }}>{code}</b>
+                      {eta != null && <i>{eta}′</i>}
+                    </span>
+                  ))}
+                </span>
+                <ChevronRight size={15} className="home-nearby-arrow" />
+              </button>
+            )}
           </div>
         ) : (
           /* Active Route State: Pill Header with Close Button */
@@ -876,6 +1000,7 @@ export default function App() {
         onUseMyLocation={handleUseMyLocation}
         onSelectFromMap={handleSelectFromMap}
         onSwapLocations={handleSwapLocations}
+        onSelectLine={(line) => handleSelectLineOnMap(line, 0)}
       />
 
       {/* 8. Lines Explorer Modal */}

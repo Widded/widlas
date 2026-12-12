@@ -5,11 +5,17 @@ import {
   MapPin,
   ArrowUpDown,
   Bus,
+  Bookmark,
+  Clock,
   ChevronRight,
   Crosshair
 } from 'lucide-react';
 import { searchPlacesOnline } from '../services/api';
 import { POPULAR_PLACES } from '../data/popularPlaces';
+import { etusLines } from '../data/db';
+import { getLineColor } from '../lib/lineColors';
+import { loadSavedPlaces } from '../lib/savedPlaces';
+import { loadRecentPlaces } from '../lib/recentPlaces';
 
 const quickPickHints = (focus) => ({
   konumum:
@@ -36,6 +42,7 @@ export default function SearchModal({
   onUseMyLocation,
   onSelectFromMap,
   onSwapLocations,
+  onSelectLine,
   userLocation
 }) {
   const [activeTab, setActiveTab] = useState(targetType);
@@ -44,6 +51,8 @@ export default function SearchModal({
   const [searchResults, setSearchResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  const [savedPlaces, setSavedPlaces] = useState([]);
+  const [recentPlaces, setRecentPlaces] = useState([]);
   // Odaklı alan ('from' | 'to' | null) — hızlı seçim butonlarının hedefi ve görsel vurgu için.
   const [focusedField, setFocusedField] = useState(targetType);
 
@@ -81,6 +90,14 @@ export default function SearchModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSavedPlaces(loadSavedPlaces());
+    // oxlint-disable-next-line react/set-state-in-effect
+    setRecentPlaces(loadRecentPlaces());
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
 
     const handleKey = (event) => {
       if (event.key === 'Escape') onClose();
@@ -91,6 +108,12 @@ export default function SearchModal({
 
   const activeQuery = activeTab === 'from' ? fromQuery : toQuery;
   const hasQuery = !isPlaceholderQuery(activeQuery);
+  const lineQuery = String(activeQuery || '').trim().toLocaleLowerCase('tr');
+  const lineMatches = activeTab === 'to' && /^[0-9k][0-9a-z]{0,3}$/.test(lineQuery)
+    ? Object.values(etusLines)
+        .filter((line) => line.code.toLocaleLowerCase('tr').startsWith(lineQuery))
+        .slice(0, 5)
+    : [];
 
   const handleInputFocus = (field) => {
     focusedFieldRef.current = field;
@@ -203,6 +226,11 @@ export default function SearchModal({
     onClose();
   };
 
+  const handleSelectLine = (line) => {
+    onSelectLine?.(line);
+    onClose();
+  };
+
   const handleUseMyLocation = async () => {
     if (isLocating || !onUseMyLocation) return;
     setIsLocating(true);
@@ -241,6 +269,11 @@ export default function SearchModal({
       if (first) {
         event.preventDefault();
         handleSelectPlace(first);
+        return;
+      }
+      if (lineMatches[0]) {
+        event.preventDefault();
+        handleSelectLine(lineMatches[0]);
       }
     }
   };
@@ -392,13 +425,43 @@ export default function SearchModal({
             </div>
           )}
 
+          {!isSearching && lineMatches.length > 0 && (
+            <div className="search-line-section">
+              <div className="search-default-label">Hatlar</div>
+              <div className="search-results-list">
+                {lineMatches.map((line) => (
+                  <button
+                    type="button"
+                    key={`line_${line.code}`}
+                    className="search-result-item"
+                    onClick={() => handleSelectLine(line)}
+                  >
+                    <span
+                      className="search-line-badge"
+                      style={{ backgroundColor: getLineColor(line.code, line.color) }}
+                    >
+                      {line.code}
+                    </span>
+                    <span className="search-item-info">
+                      <span className="search-item-name">{line.directions?.[0]?.headSign || `Hat ${line.code}`}</span>
+                      <span className="search-item-sub">
+                        {line.directions?.length || 1} yön · Güzergahı haritada gör
+                      </span>
+                    </span>
+                    <ChevronRight size={16} className="search-item-arrow" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {!isSearching && hasQuery && locationResults.length > 0 && (
             <div className="search-results-list">
               {locationResults.map(renderResult)}
             </div>
           )}
 
-          {!isSearching && hasQuery && locationResults.length === 0 && (
+          {!isSearching && hasQuery && locationResults.length === 0 && lineMatches.length === 0 && (
             <div className="search-empty-state">
               <div className="search-empty-icon">
                 <Search size={24} />
@@ -410,8 +473,51 @@ export default function SearchModal({
             </div>
           )}
 
-          {!isSearching && !hasQuery && (
+          {!isSearching && !hasQuery && lineMatches.length === 0 && (
             <div className="search-default-state">
+              {savedPlaces.length > 0 && (
+                <div className="search-chip-section">
+                  <div className="search-default-label">Kaydedilenler</div>
+                  <div className="search-chip-row">
+                    {savedPlaces.slice(0, 6).map((place, idx) => (
+                      <button
+                        type="button"
+                        key={`saved_${idx}_${place.name}`}
+                        className="search-chip"
+                        onClick={() => handleSelectPlace(place)}
+                        title={place.name}
+                      >
+                        <Bookmark size={12} />
+                        <span>{place.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {recentPlaces.length > 0 && (
+                <div className="search-chip-section">
+                  <div className="search-default-label">Son aramalar</div>
+                  <div className="search-chip-row">
+                    {recentPlaces
+                      .filter((place) => !savedPlaces.some((saved) => saved.name === place.name))
+                      .slice(0, 6)
+                      .map((place, idx) => (
+                        <button
+                          type="button"
+                          key={`recent_${idx}_${place.name}`}
+                          className="search-chip"
+                          onClick={() => handleSelectPlace(place)}
+                          title={place.name}
+                        >
+                          <Clock size={12} />
+                          <span>{place.name}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+
               <div className="search-default-label">Popüler noktalar</div>
               <div className="search-quick-picks">
                 <button

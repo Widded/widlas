@@ -378,6 +378,143 @@ html, body {
   min-width: 0;
 }
 
+/* Son hedefler: arama çubuğunun altındaki kompakt chip'ler */
+.home-recent-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.home-recent-row::-webkit-scrollbar {
+  display: none;
+}
+
+.home-recent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 190px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  background: rgba(17, 21, 27, 0.9);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.home-recent-chip svg {
+  flex-shrink: 0;
+  color: var(--text-dim);
+}
+
+.home-recent-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-recent-chip:hover {
+  color: var(--text-main);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+/* En yakın durak: canlı ETA'lı kompakt kart */
+.home-nearby-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-color);
+  background: rgba(17, 21, 27, 0.94);
+  color: var(--text-main);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.home-nearby-card:hover {
+  background: rgba(23, 29, 37, 0.96);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.home-nearby-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.home-nearby-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.home-nearby-main b {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-nearby-main small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.home-nearby-lines {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.home-nearby-line {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.home-nearby-line b {
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 7px;
+}
+
+.home-nearby-line i {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.home-nearby-arrow {
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
 .home-input-pill {
   display: flex;
   align-items: center;
@@ -2004,12 +2141,82 @@ html, body {
   color: var(--text-dim);
 }
 
+/* Hat kodu sonuçları */
+.search-line-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.search-line-badge {
+  width: 34px;
+  height: 30px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Kaydedilenler / son aramalar chip'leri */
+.search-chip-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.search-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.search-chip svg {
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.search-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.search-chip:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
 /* Focus rings */
 .search-modal-close-btn:focus-visible,
 .search-result-item:focus-visible,
 .search-quick-pick:focus-visible,
 .search-clear-input-btn:focus-visible,
-.search-swap-fab:focus-visible {
+.search-swap-fab:focus-visible,
+.search-chip:focus-visible,
+.home-recent-chip:focus-visible,
+.home-nearby-card:focus-visible {
   outline: 2px solid var(--sky);
   outline-offset: 2px;
 }
