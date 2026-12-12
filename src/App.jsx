@@ -27,6 +27,7 @@ import { etusLines } from './data/db';
 import { getLineBuses } from './services/kentkart';
 import { savePlace } from './lib/savedPlaces';
 import { buildShareUrl, parseShareTarget } from './lib/shareLink';
+import { copyText } from './lib/copyText';
 import { getLineColor } from './lib/lineColors';
 import {
   fetchWalkingPath,
@@ -293,23 +294,41 @@ export default function App() {
       return;
     }
 
-    const url = buildShareUrl(place, `${window.location.origin}${window.location.pathname}`);
+    // Link, sayfanın açıldığı adresi taşır. Localhost'tan üretilirse telefonda açılmaz;
+    // yayındaki/alan adlı adresi VITE_PUBLIC_ORIGIN ile sabitleyebilirsin.
+    const publicOrigin = (import.meta.env.VITE_PUBLIC_ORIGIN || '').replace(/\/$/, '');
+    const origin = publicOrigin || window.location.origin;
+    const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(origin).hostname);
+    const url = buildShareUrl(place, `${origin}${window.location.pathname}`);
 
-    try {
-      if (navigator.share) {
+    // Telefonda http:// ile açıldığında navigator.share ve navigator.clipboard
+    // bulunmaz (güvenli bağlam ister). O yüzden önce paylaşımı dene, olmazsa kopyala.
+    if (navigator.share) {
+      try {
         await navigator.share({
           title: 'ETUS Rehberi',
           text: `${place.name || 'Konum'} — buradan bana gel:`,
           url
         });
-      } else {
-        await navigator.clipboard.writeText(url);
-        showToast('Bağlantı kopyalandı. Gönderebilirsin.', 'success', 4000);
+        return;
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        // paylaşım ekranı açılamadı: kopyalamayı dene
       }
-    } catch (error) {
-      if (error?.name === 'AbortError') return;
-      showToast('Paylaşım açılamadı. Bağlantıyı kopyalayıp gönder.', 'warning');
     }
+
+    if (await copyText(url)) {
+      showToast(
+        isLocal
+          ? 'Bağlantı kopyalandı — ama localhost adresi sadece bu bilgisayarda açılır.'
+          : 'Bağlantı kopyalandı. Gönderebilirsin.',
+        isLocal ? 'warning' : 'success',
+        4500
+      );
+      return;
+    }
+
+    window.prompt('Bağlantıyı kopyalayıp gönderebilirsin:', url);
   }, [showToast]);
 
   // Handle selecting location from search modal
