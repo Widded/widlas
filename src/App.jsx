@@ -49,6 +49,15 @@ const distanceMeters = (lat1, lon1, lat2, lon2) => {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
+const LOCATION_FLAG = 'edirne_location_enabled_v1';
+const locationEnabledBefore = () => {
+  try {
+    return localStorage.getItem(LOCATION_FLAG) === '1';
+  } catch {
+    return false;
+  }
+};
+
 export default function App() {
   // Navigation & UI Modals
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -267,12 +276,32 @@ export default function App() {
           accuracy: position.coords.accuracy,
           speed: position.coords.speed
         }));
+        try {
+          localStorage.setItem(LOCATION_FLAG, '1');
+        } catch {
+          // Depolama kapalıysa otomatik konum bir sonraki açılışta çalışmaz.
+        }
         resolve({ lat: position.coords.latitude, lon: position.coords.longitude });
       },
       (error) => reject(error),
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
     );
   }), [setLiveLocation, attachCompass]);
+
+  // Ev ekranındaki "Yakınımdaki duraklar" düğmesi: izin iste, konumu al.
+  const handleEnableNearby = useCallback(async () => {
+    try {
+      await getCurrentCoords();
+    } catch (error) {
+      if (!window.isSecureContext) {
+        showToast('Konum için HTTPS gerekli.', 'error', 5000);
+      } else if (error?.code === 1) {
+        showToast('Konum izni verilmedi. Tarayıcı ayarlarından izin verin.', 'warning', 5000);
+      } else {
+        showToast('Konum alınamadı. Lütfen tekrar deneyin.', 'warning');
+      }
+    }
+  }, [getCurrentCoords, showToast]);
 
   // Başlangıç noktasını çözer. İzin yoksa boş bırakır (şehir merkezine düşmez).
   const resolveOrigin = useCallback(async () => {
@@ -533,6 +562,44 @@ export default function App() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [liveVehicles?.code]);
 
+  // Konum izni daha önce verilmişse açılışta sessizce al; kart beklemesin.
+  // İzin yoksa kullanıcıya karttaki "Yakınımdaki duraklar" düğmesi gösterilir.
+  const autoLocatedRef = useRef(false);
+  useEffect(() => {
+    if (autoLocatedRef.current || liveLocation?.lat) return;
+    autoLocatedRef.current = true;
+
+    const locate = () => getCurrentCoords().catch((error) => {
+      if (error?.code === 1) {
+        // İzin sonradan geri alınmış: bir sonraki açılışta tekrar sormayalım.
+        try {
+          localStorage.removeItem(LOCATION_FLAG);
+        } catch {
+          // yoksay
+        }
+      }
+    });
+
+    // iOS Safari'de permissions.query geç çalışır; kendi bayrağımız daha güvenilir.
+    if (locationEnabledBefore()) {
+      locate();
+      return undefined;
+    }
+
+    if (!navigator.permissions?.query) return undefined;
+    let cancelled = false;
+
+    navigator.permissions.query({ name: 'geolocation' })
+      .then((status) => {
+        if (!cancelled && status.state === 'granted') locate();
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [getCurrentCoords, liveLocation?.lat]);
+
   // Ev ekranı: konum varsa en yakın durağı bul (rota/harita seçimi açıkken gizle).
   useEffect(() => {
     if (!liveLocation?.lat || !liveLocation?.lon || searchResults || activeLineData || mapSelectionMode) {
@@ -788,7 +855,7 @@ export default function App() {
               </div>
             )}
 
-            {nearbyStop && (
+            {!activeLineData && !mapSelectionMode && (nearbyStop ? (
               <button
                 type="button"
                 className="home-nearby-card"
@@ -817,7 +884,23 @@ export default function App() {
                 </span>
                 <ChevronRight size={15} className="home-nearby-arrow" />
               </button>
-            )}
+            ) : (
+              <button
+                type="button"
+                className="home-nearby-card is-prompt"
+                onClick={handleEnableNearby}
+                aria-label="Yakınımdaki durakları bul"
+              >
+                <span className="home-nearby-icon">
+                  <Crosshair size={15} />
+                </span>
+                <span className="home-nearby-main">
+                  <b>Yakınımdaki duraklar</b>
+                  <small>Konumunu kullanarak en yakın durağı bul</small>
+                </span>
+                <ChevronRight size={15} className="home-nearby-arrow" />
+              </button>
+            ))}
           </div>
         ) : (
           /* Active Route State: Pill Header with Close Button */
