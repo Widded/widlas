@@ -74,61 +74,17 @@ function buildDirectionArrows(points, { maxArrows = 12, minSpacingM = 220 } = {}
   return arrows;
 }
 
-// Hat önizleme geometrisi: dir.path güvenilir değilse durak koordinatlarıyla çiz.
-// Hat önizleme geometrisi
+// Hat önizleme geometrisi: resmi güzergah izini olduğu gibi kullan.
+// İz, hattın tüm duraklarını zaten kapsıyor; eski "en kısa dilim" kırpması
+// halka hatlarda (5) yanlış parçayı seçip düz çizgiye düşüyordu.
 function buildLineGeometry(dir, stopsDB) {
-  const stopIds = dir?.stopIds || [];
-  const coords = stopIds
+  const path = dir?.path || [];
+  if (path.length > 1) return path;
+
+  return (dir?.stopIds || [])
     .map(id => stopsDB[id])
     .filter(s => s && s.lat && s.lon)
     .map(s => [s.lat, s.lon]);
-  const path = (dir?.path?.length > 1) ? dir.path : [];
-  if (!path.length || coords.length < 2) return coords;
-
-  const cum = [0];
-  for (let i = 1; i < path.length; i++) {
-    cum[i] = cum[i - 1] + getDistanceMeters(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
-  }
-  const projectIdx = (coord) => {
-    const ids = [];
-    for (let i = 0; i < path.length; i++) {
-      if (getDistanceMeters(coord[0], coord[1], path[i][0], path[i][1]) < 150) ids.push(i);
-    }
-    if (ids.length) return ids;
-    let min = Infinity, mi = 0;
-    for (let i = 0; i < path.length; i++) {
-      const d = getDistanceMeters(coord[0], coord[1], path[i][0], path[i][1]);
-      if (d < min) { min = d; mi = i; }
-    }
-    return [mi];
-  };
-
-  const a = projectIdx(coords[0]);
-  const b = projectIdx(coords[coords.length - 1]);
-  let best = null;
-  for (const x of a) for (const y of b) {
-    if (Math.abs(x - y) < 2) continue;
-    if (y > x) {
-      const len = cum[y] - cum[x];
-      if (!best || len < best.len) best = { i1: x, i2: y, len, forward: true };
-    } else {
-      const len = cum[x] - cum[y];
-      if (!best || len < best.len) best = { i1: y, i2: x, len, forward: false };
-    }
-  }
-  if (!best || best.len > 60000) return coords;
-  const seg = best.forward ? path.slice(best.i1, best.i2 + 1) : path.slice(best.i1, best.i2 + 1).reverse();
-
-  const endpointsOk =
-    getDistanceMeters(coords[0][0], coords[0][1], path[best.i1][0], path[best.i1][1]) < 500 &&
-    getDistanceMeters(coords[coords.length - 1][0], coords[coords.length - 1][1], path[best.i2][0], path[best.i2][1]) < 500;
-  const midOk = coords.slice(1, -1).every(sc => {
-    let m = Infinity;
-    for (const c of seg) m = Math.min(m, getDistanceMeters(sc[0], sc[1], c[0], c[1]));
-    return m < 600;
-  });
-  if (!endpointsOk || !midOk) return coords;
-  return seg;
 }
 
 // Rota üzerinde belirli bir orana denk gelen noktayı bulur (hat etiketi için).
@@ -512,6 +468,18 @@ function LiveVehiclesFitter({ liveVehicles }) {
   return null;
 }
 
+// Leaflet'ın lisans şeridindeki "Leaflet |" önekini kaldır; kendi atıflarımız kalır.
+// (Leaflet BSD lisanslıdır, atıf zorunlu değil; Google atfı zorunlu.)
+function AttributionPrefix() {
+  const map = useMap();
+
+  useEffect(() => {
+    map.attributionControl?.setPrefix(false);
+  }, [map]);
+
+  return null;
+}
+
 const MapArea = React.memo(function MapArea({
   mapCenter = [41.6771, 26.5557],
   mapZoom = 14,
@@ -539,8 +507,10 @@ const MapArea = React.memo(function MapArea({
 
   const isValidCoord = (coord) => Array.isArray(coord) && coord.length >= 2 && Number.isFinite(coord[0]) && Number.isFinite(coord[1]);
 
-  // Google Maps tile URL based on mapType
-  const tileUrl = mapType === 'Uydu'
+  // Uydu Google'da kalır. Standart görünüm Google tile'larıdır; koyu tema
+  // CSS filtresiyle verilir (aşağıda .map-dark-filter), anahtar gerekmez.
+  const isSatellite = mapType === 'Uydu';
+  const tileUrl = isSatellite
     ? 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
     : 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
 
@@ -647,9 +617,9 @@ const MapArea = React.memo(function MapArea({
       <MapContainer
         center={mapCenter}
         zoom={mapZoom}
+        className={isSatellite ? 'map-satellite' : 'map-dark-filter'}
         style={{ width: '100%', height: '100%' }}
         zoomControl={false}
-        attributionControl={false}
         preferCanvas={true}
         ref={mapRef}
       >
@@ -657,8 +627,10 @@ const MapArea = React.memo(function MapArea({
           key={mapType}
           url={tileUrl}
           maxZoom={20}
-          subdomains={['mt0', 'mt1', 'mt2', 'mt3']}
+          attribution="&copy; Google"
         />
+
+        <AttributionPrefix />
 
         <LiveLocationFollower liveLocation={liveLocation} isFollowing={isFollowing} />
         <MapInteractionHandler onMapClick={onMapClick} setIsFollowing={setIsFollowing} />

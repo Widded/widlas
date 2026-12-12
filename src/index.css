@@ -97,9 +97,32 @@ html, body {
   font-family: inherit !important;
 }
 
-.leaflet-control-attribution,
+/* Google'ın açık tile'larını koyu temaya çevirir: ters + renk döndürme,
+   sonra doygunluğu kısıp arayüzle uyumlu gece tonuna getirir (su lacivert,
+   parklar koyu yeşil, zemin sıcak koyu gri kalır).
+   Uydu görünümünde uygulanmaz (MapArea'da className ile ayrılır). */
+.map-dark-filter .leaflet-tile {
+  filter: invert(1) hue-rotate(180deg) saturate(0.45) brightness(1.18) contrast(0.92);
+}
+
 .leaflet-control-zoom {
   display: none !important;
+}
+
+/* Lisans gereği görünür kalır; koyu temaya uyumlu ince şerit. */
+.leaflet-control-attribution {
+  background: rgba(9, 11, 15, 0.72) !important;
+  color: var(--text-muted) !important;
+  font-size: 11px !important;
+  line-height: 1.4 !important;
+  padding: 2px 8px !important;
+  border-radius: 8px 0 0 0;
+  margin: 0 !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--text-main) !important;
+  text-decoration: none;
 }
 
 /* Custom Stop Badge with Direction Arrow */
