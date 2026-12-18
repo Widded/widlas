@@ -1,7 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BottomSheet, BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { X, Bookmark, Navigation, ChevronDown, ChevronUp, Bus, Footprints } from 'lucide-react-native';
 
@@ -10,12 +14,10 @@ import { getLineColor } from '../lib/lineColors';
 import { fmtDuration, fmtWalkKm, walkDistanceKm, walkMinutes } from '../lib/routeDisplay';
 import { colors, radius } from '../theme';
 
-export default function RouteSheet() {
+export default function RouteSheet({ bottomInset = 0 }) {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { routes, selectedIdx, setSelectedIdx, toLocation, clearRoute, saveDestination } = useApp();
   const [stepsOpen, setStepsOpen] = useState(false);
-  const snapPoints = useMemo(() => ['54%', '82%'], []);
 
   if (!routes?.length) return null;
 
@@ -50,14 +52,7 @@ export default function RouteSheet() {
   };
 
   return (
-    <BottomSheet
-      index={0}
-      snapPoints={snapPoints}
-      enablePanDownToClose={false}
-      enableDynamicSizing={false}
-      backgroundStyle={styles.sheetBg}
-      handleIndicatorStyle={styles.handle}
-    >
+    <View style={[styles.sheet, { paddingBottom: bottomInset + 14 }]}>
       <View style={styles.header}>
         <Text style={styles.title}>Rotalar</Text>
         <Text style={styles.count}>{routes.length} seçenek</Text>
@@ -70,11 +65,7 @@ export default function RouteSheet() {
         </Pressable>
       </View>
 
-      <BottomSheetScrollView
-        style={styles.list}
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 20 }]}
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView style={styles.list} contentContainerStyle={{ gap: 8 }}>
         {routes.map((route, idx) => {
           const selected = idx === selectedIdx;
           const transfer = Boolean(route.isTransfer);
@@ -230,26 +221,27 @@ export default function RouteSheet() {
             </Pressable>
           );
         })}
-      </BottomSheetScrollView>
-    </BottomSheet>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  sheetBg: {
-    backgroundColor: '#0D1017',
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    maxHeight: '62%',
+    backgroundColor: 'rgba(13, 16, 22, 0.98)',
     borderTopLeftRadius: 24,
-    borderTopRightRadius: 24
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    paddingTop: 12,
+    paddingHorizontal: 14
   },
-  handle: { backgroundColor: 'rgba(255,255,255,0.22)', width: 40 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 18,
-    paddingTop: 2,
-    marginBottom: 8
-  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, marginBottom: 10 },
   title: { color: colors.text, fontSize: 16, fontWeight: '800' },
   count: { color: colors.muted, fontSize: 11.5, fontWeight: '600' },
   iconBtn: {
@@ -260,8 +252,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.05)'
   },
-  list: { paddingHorizontal: 14 },
-  listContent: { gap: 8, paddingTop: 4 },
+  list: { maxHeight: 460 },
   card: {
     padding: 11,
     borderRadius: 14,

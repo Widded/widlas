@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -8,11 +8,10 @@ import {
   View
 } from 'react-native';
 import {
-  BottomSheetBackdrop,
   BottomSheetModal,
   BottomSheetScrollView,
   BottomSheetTextInput
-} from '@gorhom/bottom-sheet';
+} from '@expo/ui/community/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Search,
@@ -50,6 +49,8 @@ export default function SearchSheet({
   const inputRef = useRef(null);
   const requestIdRef = useRef(0);
   const focusTimer = useRef(null);
+  const presentedRef = useRef(false);
+  const pendingActionRef = useRef(null);
   const snapPoints = useMemo(() => ['58%', '92%'], []);
 
   const [target, setTarget] = useState(initialTarget);
@@ -60,17 +61,36 @@ export default function SearchSheet({
 
   useEffect(() => {
     if (visible) {
+      pendingActionRef.current = null;
       setTarget(initialTarget);
       setQuery('');
       setResults([]);
       setSearching(false);
       setFocused(false);
+      presentedRef.current = true;
       sheetRef.current?.present();
+      // Native sheet animasyonu bitince klavyeyi aç.
+      focusTimer.current = setTimeout(() => inputRef.current?.focus(), 450);
     } else {
       if (focusTimer.current) clearTimeout(focusTimer.current);
-      sheetRef.current?.dismiss();
+      if (presentedRef.current) {
+        presentedRef.current = false;
+        sheetRef.current?.dismiss();
+      }
     }
+    return () => {
+      if (focusTimer.current) clearTimeout(focusTimer.current);
+    };
   }, [visible, initialTarget]);
+
+  const handleDismiss = () => {
+    presentedRef.current = false;
+    onClose?.();
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    // Native sheet tamamen kapandıktan sonra çalıştır (Modal/LocationPrimer çakışmasın).
+    if (action) action();
+  };
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -80,11 +100,6 @@ export default function SearchSheet({
     });
     return () => sub.remove();
   }, [visible, canClose, onClose]);
-
-  const onSheetShow = useCallback(() => {
-    if (focusTimer.current) clearTimeout(focusTimer.current);
-    focusTimer.current = setTimeout(() => inputRef.current?.focus(), 180);
-  }, []);
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -124,31 +139,25 @@ export default function SearchSheet({
     (place) => !savedPlaces.some((saved) => saved.name === place.name)
   );
 
-  const renderBackdrop = useCallback(
-    (props) => (
-      <BottomSheetBackdrop
-        {...props}
-        disappearsOnIndex={-1}
-        appearsOnIndex={0}
-        opacity={0.58}
-        pressBehavior={canClose ? 'close' : 'none'}
-      />
-    ),
-    [canClose]
-  );
-
   const close = () => {
     if (canClose) onClose();
   };
 
+  const runAfterClose = (action) => {
+    if (canClose && onClose) {
+      pendingActionRef.current = action;
+      onClose();
+    } else {
+      action();
+    }
+  };
+
   const pick = (place) => {
-    onSelect?.(place, target);
-    close();
+    runAfterClose(() => onSelect?.(place, target));
   };
 
   const pickLine = (line) => {
-    onSelectLine?.(line);
-    close();
+    runAfterClose(() => onSelectLine?.(line));
   };
 
   return (
@@ -157,17 +166,11 @@ export default function SearchSheet({
       index={0}
       snapPoints={snapPoints}
       enablePanDownToClose={canClose}
-      enableDynamicSizing={false}
-      keyboardBehavior="interactive"
-      android_keyboardInputMode="adjustResize"
-      keyboardBlurBehavior="restore"
-      backdropComponent={renderBackdrop}
       backgroundStyle={styles.sheetBg}
-      handleIndicatorStyle={styles.handle}
-      onShow={onSheetShow}
-      onDismiss={onClose}
+      onDismiss={handleDismiss}
     >
       <BottomSheetScrollView
+        nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}
@@ -303,10 +306,7 @@ export default function SearchSheet({
                 {onUseMyLocation && (
                   <Pressable
                     style={styles.quickCard}
-                    onPress={() => {
-                      close();
-                      onUseMyLocation(target);
-                    }}
+                    onPress={() => runAfterClose(() => onUseMyLocation(target))}
                   >
                     <View style={styles.quickIcon}>
                       <Crosshair size={18} color={colors.text} />
@@ -320,10 +320,7 @@ export default function SearchSheet({
                 {onPickOnMap && (
                   <Pressable
                     style={styles.quickCard}
-                    onPress={() => {
-                      close();
-                      onPickOnMap(target);
-                    }}
+                    onPress={() => runAfterClose(() => onPickOnMap(target))}
                   >
                     <View style={styles.quickIcon}>
                       <MapPin size={18} color={colors.text} />
@@ -423,7 +420,6 @@ function Row({ onPress, icon, title, subtitle }) {
 
 const styles = StyleSheet.create({
   sheetBg: { backgroundColor: '#0D1017' },
-  handle: { backgroundColor: 'rgba(255,255,255,0.22)', width: 40 },
   content: { paddingHorizontal: 16, paddingTop: 2 },
   header: {
     flexDirection: 'row',

@@ -500,7 +500,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {routes && <RouteSheet />}
+      {routes && <RouteSheet bottomInset={insets.bottom} />}
 
       {!routes && !pickTarget && (
         <View style={[styles.quickNav, { bottom: insets.bottom + 68 }]} pointerEvents="box-none">

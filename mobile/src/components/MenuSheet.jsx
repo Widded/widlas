@@ -1,10 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import {
-  BottomSheetBackdrop,
-  BottomSheetModal,
-  BottomSheetScrollView
-} from '@gorhom/bottom-sheet';
+import { BottomSheetModal, BottomSheetScrollView } from '@expo/ui/community/bottom-sheet';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -33,29 +29,31 @@ export default function MenuSheet({ visible, onClose }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sheetRef = useRef(null);
+  const presentedRef = useRef(false);
+  const pendingNavRef = useRef(null);
   const snapPoints = useMemo(() => ['66%'], []);
 
   useEffect(() => {
-    if (visible) sheetRef.current?.present();
-    else sheetRef.current?.dismiss();
+    if (visible) {
+      presentedRef.current = true;
+      sheetRef.current?.present();
+    } else if (presentedRef.current) {
+      presentedRef.current = false;
+      sheetRef.current?.dismiss();
+    }
   }, [visible]);
 
-  const renderBackdrop = useCallback(
-    (props) => (
-      <BottomSheetBackdrop
-        {...props}
-        disappearsOnIndex={-1}
-        appearsOnIndex={0}
-        opacity={0.55}
-        pressBehavior="close"
-      />
-    ),
-    []
-  );
-
   const go = (href) => {
+    pendingNavRef.current = href;
     onClose();
-    router.push(href);
+  };
+
+  const handleDismiss = () => {
+    presentedRef.current = false;
+    onClose?.();
+    const href = pendingNavRef.current;
+    pendingNavRef.current = null;
+    if (href) router.push(href);
   };
 
   return (
@@ -64,13 +62,11 @@ export default function MenuSheet({ visible, onClose }) {
       index={0}
       snapPoints={snapPoints}
       enablePanDownToClose
-      enableDynamicSizing={false}
-      backdropComponent={renderBackdrop}
       backgroundStyle={styles.sheetBg}
-      handleIndicatorStyle={styles.handle}
-      onDismiss={onClose}
+      onDismiss={handleDismiss}
     >
       <BottomSheetScrollView
+        nestedScrollEnabled
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 18 }]}
         showsVerticalScrollIndicator={false}
       >
@@ -101,7 +97,6 @@ export default function MenuSheet({ visible, onClose }) {
 
 const styles = StyleSheet.create({
   sheetBg: { backgroundColor: '#0D1017' },
-  handle: { backgroundColor: 'rgba(255,255,255,0.22)', width: 40 },
   content: { paddingHorizontal: 14 },
   header: {
     flexDirection: 'row',
