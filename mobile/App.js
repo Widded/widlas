@@ -15,7 +15,7 @@ import {
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Location from 'expo-location';
-import { Map, Camera, GeoJSONSource, Layer, Marker } from '@maplibre/maplibre-react-native';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import {
   Search,
   X,
@@ -41,8 +41,30 @@ import {
 } from './src/lib/storage';
 import { colors, radius, spacing } from './src/theme';
 
-const MAP_STYLE = 'https://tiles.openfreemap.org/styles/dark';
-const EDIRNE_CENTER = [26.5557, 41.6771];
+const INITIAL_REGION = {
+  latitude: 41.6771,
+  longitude: 26.5557,
+  latitudeDelta: 0.075,
+  longitudeDelta: 0.075
+};
+
+// Android Google Maps için koyu stil (iOS'ta Apple Maps userInterfaceStyle ile kararır).
+const DARK_MAP_STYLE = [
+  { elementType: 'geometry', stylers: [{ color: '#161b22' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#9aa3af' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#11151b' }] },
+  { featureType: 'administrative', elementType: 'geometry.stroke', stylers: [{ color: '#2b3340' }] },
+  { featureType: 'landscape', elementType: 'geometry', stylers: [{ color: '#141920' }] },
+  { featureType: 'poi', elementType: 'geometry', stylers: [{ color: '#181f28' }] },
+  { featureType: 'poi', elementType: 'labels.text.fill', stylers: [{ color: '#8b95a3' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#14231c' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#28313d' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3a4656' }] },
+  { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#cbd5e1' }] },
+  { featureType: 'transit', elementType: 'geometry', stylers: [{ color: '#1e2631' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0e1a24' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#5b7a8c' }] }
+];
 
 const distanceMeters = (lat1, lon1, lat2, lon2) => {
   const R = 6371000;
@@ -89,7 +111,8 @@ function Home() {
   const [activeLine, setActiveLine] = useState(null);
   const [toast, setToast] = useState(null);
 
-  const cameraRef = useRef(null);
+  const mapRef = useRef(null);
+  const [mapReady, setMapReady] = useState(false);
   const toastTimer = useRef(null);
   const requestIdRef = useRef(0);
 
@@ -219,24 +242,21 @@ function Home() {
     return null;
   }, [activeRoute, activeLine]);
 
-  const lineGeoJson = useMemo(() => {
-    if (!mapLine) return null;
-    return {
-      type: 'Feature',
-      properties: {},
-      geometry: { type: 'LineString', coordinates: mapLine.coords }
-    };
+  const lineCoords = useMemo(() => {
+    if (!mapLine) return [];
+    return mapLine.coords.map(([lon, lat]) => ({ latitude: lat, longitude: lon }));
   }, [mapLine]);
 
-  const fitCoords = useCallback((coords, padding = { top: 130, bottom: 320, left: 40, right: 40 }) => {
-    if (!coords?.length) return;
-    const lons = coords.map((c) => c[1]);
-    const lats = coords.map((c) => c[0]);
-    cameraRef.current?.fitBounds(
-      [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)],
-      { padding, duration: 600, easing: 'ease' }
-    );
-  }, []);
+  const fitCoords = useCallback(
+    (coords, padding = { top: 130, bottom: 320, left: 40, right: 40 }) => {
+      if (!mapReady || !mapRef.current || !coords?.length) return;
+      mapRef.current.fitToCoordinates(
+        coords.map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
+        { edgePadding: padding, animated: true }
+      );
+    },
+    [mapReady]
+  );
 
   useEffect(() => {
     if (activeRoute?.routeGeometry?.length > 1) {
@@ -326,37 +346,42 @@ function Home() {
     <View style={styles.root}>
       <StatusBar style="light" />
 
-      <Map
+      <MapView
+        ref={mapRef}
         style={styles.map}
-        mapStyle={MAP_STYLE}
-        logo={false}
-        compass={false}
-        attribution
+        initialRegion={INITIAL_REGION}
+        provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
+        customMapStyle={Platform.OS === 'android' ? DARK_MAP_STYLE : undefined}
+        userInterfaceStyle="dark"
+        showsCompass={false}
+        showsMyLocationButton={false}
+        toolbarEnabled={false}
+        onMapReady={() => setMapReady(true)}
       >
-        <Camera ref={cameraRef} center={EDIRNE_CENTER} zoom={13.5} />
-
-        {lineGeoJson && (
+        {lineCoords.length > 1 && (
           <>
-            <GeoJSONSource id="main-line" data={lineGeoJson} />
-            <Layer
-              id="main-line-casing"
-              type="line"
-              source="main-line"
-              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-              paint={{ 'line-color': 'rgba(15, 23, 42, 0.85)', 'line-width': 8 }}
+            <Polyline
+              coordinates={lineCoords}
+              strokeColor="rgba(15, 23, 42, 0.85)"
+              strokeWidth={8}
+              lineCap="round"
+              lineJoin="round"
             />
-            <Layer
-              id="main-line-main"
-              type="line"
-              source="main-line"
-              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-              paint={{ 'line-color': mapLine.color, 'line-width': 5 }}
+            <Polyline
+              coordinates={lineCoords}
+              strokeColor={mapLine.color}
+              strokeWidth={5}
+              lineCap="round"
+              lineJoin="round"
             />
           </>
         )}
 
         {liveLocation && (
-          <Marker id="user-location" lngLat={[liveLocation.lon, liveLocation.lat]} anchor="center">
+          <Marker
+            coordinate={{ latitude: liveLocation.lat, longitude: liveLocation.lon }}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
             <View style={styles.userPuck}>
               <View style={styles.userPuckInner} />
             </View>
@@ -364,13 +389,19 @@ function Home() {
         )}
 
         {fromLocation && (
-          <Marker id="origin-pin" lngLat={[fromLocation.lon, fromLocation.lat]} anchor="bottom">
+          <Marker
+            coordinate={{ latitude: fromLocation.lat, longitude: fromLocation.lon }}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
             <View style={[styles.pin, { borderColor: colors.text }]} />
           </Marker>
         )}
 
         {toLocation && (
-          <Marker id="dest-pin" lngLat={[toLocation.lon, toLocation.lat]} anchor="bottom">
+          <Marker
+            coordinate={{ latitude: toLocation.lat, longitude: toLocation.lon }}
+            anchor={{ x: 0.5, y: 0.5 }}
+          >
             <View style={[styles.pin, { borderColor: '#F87171' }]} />
           </Marker>
         )}
@@ -378,25 +409,36 @@ function Home() {
         {activeLine && activeLine.path?.length > 0 && (
           <>
             <Marker
-              id="line-start"
-              lngLat={[activeLine.path[0][1], activeLine.path[0][0]]}
-              anchor="center"
+              coordinate={{
+                latitude: activeLine.path[0][0],
+                longitude: activeLine.path[0][1]
+              }}
+              anchor={{ x: 0.5, y: 0.5 }}
             >
-              <View style={[styles.stopDot, { borderColor: getLineColor(activeLine.code, activeLine.color) }]} />
+              <View
+                style={[
+                  styles.stopDot,
+                  { borderColor: getLineColor(activeLine.code, activeLine.color) }
+                ]}
+              />
             </Marker>
             <Marker
-              id="line-end"
-              lngLat={[
-                activeLine.path[activeLine.path.length - 1][1],
-                activeLine.path[activeLine.path.length - 1][0]
-              ]}
-              anchor="center"
+              coordinate={{
+                latitude: activeLine.path[activeLine.path.length - 1][0],
+                longitude: activeLine.path[activeLine.path.length - 1][1]
+              }}
+              anchor={{ x: 0.5, y: 0.5 }}
             >
-              <View style={[styles.stopDot, { borderColor: getLineColor(activeLine.code, activeLine.color) }]} />
+              <View
+                style={[
+                  styles.stopDot,
+                  { borderColor: getLineColor(activeLine.code, activeLine.color) }
+                ]}
+              />
             </Marker>
           </>
         )}
-      </Map>
+      </MapView>
 
       {/* Üst arama çubuğu + kartlar */}
       <View style={[styles.topWrap, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
@@ -529,7 +571,17 @@ function Home() {
           style={[styles.locateButton, { bottom: insets.bottom + 20 }]}
           onPress={async () => {
             const loc = await requestLocation();
-            if (loc) cameraRef.current?.flyTo({ center: [loc.lon, loc.lat], zoom: 15 });
+            if (loc) {
+              mapRef.current?.animateToRegion(
+                {
+                  latitude: loc.lat,
+                  longitude: loc.lon,
+                  latitudeDelta: 0.02,
+                  longitudeDelta: 0.02
+                },
+                500
+              );
+            }
           }}
         >
           <Crosshair size={19} color={colors.text} />

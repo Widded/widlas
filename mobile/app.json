@@ -34,7 +34,6 @@
           "locationWhenInUsePermission": "Yakınınızdaki durakları ve rotaları göstermek için konumunuza ihtiyaç var."
         }
       ],
-      "@maplibre/maplibre-react-native",
       "expo-sharing"
     ]
   }
