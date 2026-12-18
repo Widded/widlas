@@ -58,15 +58,21 @@ export default function SearchSheet({
   const inputRef = useRef(null);
   const requestIdRef = useRef(0);
 
-  // Açılış: yay ile alttan kay; kapanış: kısa süre aşağı kayıp unmount
+  // Açılınca içeriği sıfırla ve Modal'ı monte et
   useEffect(() => {
+    if (!visible) return;
+    setTarget(initialTarget);
+    setQuery('');
+    setResults([]);
+    setSearching(false);
+    setFocused(false);
+    setRendered(true);
+  }, [visible, initialTarget]);
+
+  // Mount olduktan sonra yay ile aç; kapanışta kısa süre aşağı kayıp unmount
+  useEffect(() => {
+    if (!rendered) return undefined;
     if (visible) {
-      setRendered(true);
-      setTarget(initialTarget);
-      setQuery('');
-      setResults([]);
-      setSearching(false);
-      setFocused(false);
       progress.setValue(0);
       Animated.spring(progress, {
         toValue: 1,
@@ -75,10 +81,9 @@ export default function SearchSheet({
         stiffness: 260,
         mass: 0.9
       }).start();
-      const timer = setTimeout(() => inputRef.current?.focus(), 220);
+      const timer = setTimeout(() => inputRef.current?.focus(), 240);
       return () => clearTimeout(timer);
     }
-
     Animated.timing(progress, {
       toValue: 0,
       duration: 190,
@@ -88,7 +93,7 @@ export default function SearchSheet({
       if (finished) setRendered(false);
     });
     return undefined;
-  }, [visible, initialTarget, progress]);
+  }, [rendered, visible, progress]);
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -154,7 +159,6 @@ export default function SearchSheet({
       visible={rendered}
       transparent
       animationType="none"
-      statusBarTranslucent
       onRequestClose={close}
     >
       <View style={styles.root}>
