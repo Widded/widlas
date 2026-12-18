@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "ETUS Rehberi",
+    "slug": "etus-rehberi",
+    "scheme": "etusrehberi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.widlas.etus",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Yakınınızdaki durakları ve rotaları göstermek için konumunuza ihtiyaç var."
+      }
+    },
+    "android": {
+      "package": "com.widlas.etus",
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"],
+      "adaptiveIcon": {
+        "backgroundColor": "#090B0F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yakınınızdaki durakları ve rotaları göstermek için konumunuza ihtiyaç var."
+        }
+      ],
+      "@maplibre/maplibre-react-native",
+      "expo-sharing"
+    ]
+  }
+}
