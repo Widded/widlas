@@ -1,31 +1,49 @@
 // Vercel serverless proxy: Kentkart canlı API'sine sunucu tarafından istek atar.
-// İmza (X-KK-*) tarayıcıda üretilir; burada yalnızca Origin/Referer düzeltilip iletilir.
+// Web imzayı (X-KK-*) tarayıcıda üretip gönderir; mobil imzasız gelir, burada
+// Go/WASM imzalayıcı ile imzalanır.
+import { signKentkartPath, HEADER_TAG } from './_kk/signer.js';
 
 const ALLOWED_PATH = /^web\/[a-zA-Z0-9/_-]+$/;
 
-const buildHeaders = (req) => ({
-  'Content-Type': 'application/json',
-  'Origin': 'https://m.kentkart.com',
-  'Referer': 'https://m.kentkart.com/',
-  'X-KK-Credential': req.headers['x-kk-credential'] || '',
-  'X-KK-Date': req.headers['x-kk-date'] || '',
-  'X-KK-Signature': req.headers['x-kk-signature'] || ''
-});
+const buildHeaders = async (req, routePath) => {
+  const incoming = req.headers || {};
+  const hasClientSignature =
+    incoming['x-kk-credential'] && incoming['x-kk-date'] && incoming['x-kk-signature'];
 
-const forward = async (path, searchParams, req) => {
+  let credential = incoming['x-kk-credential'] || HEADER_TAG;
+  let date = incoming['x-kk-date'] || '';
+  let signature = incoming['x-kk-signature'] || '';
+
+  if (!hasClientSignature) {
+    const signed = await signKentkartPath(routePath);
+    date = signed.date;
+    signature = signed.signature;
+  }
+
+  return {
+    'Content-Type': 'application/json',
+    Origin: 'https://m.kentkart.com',
+    Referer: 'https://m.kentkart.com/',
+    'X-KK-Credential': credential,
+    'X-KK-Date': date,
+    'X-KK-Signature': signature
+  };
+};
+
+const forward = async (routePath, searchParams, req) => {
   const params = new URLSearchParams(searchParams);
   params.delete('path');
-  const target = `https://service.kentkart.com/rl1//${path}?${params.toString()}`;
-  const upstream = await fetch(target, { headers: buildHeaders(req) });
+  const target = `https://service.kentkart.com/rl1//${routePath}?${params.toString()}`;
+  const upstream = await fetch(target, { headers: await buildHeaders(req, routePath) });
   const text = await upstream.text();
   return { status: upstream.status, text };
 };
 
 export default async function handler(req, res) {
   const url = new URL(req.url, 'https://local');
-  const path = url.searchParams.get('path') || '';
+  const routePath = url.searchParams.get('path') || '';
 
-  if (!ALLOWED_PATH.test(path)) {
+  if (!ALLOWED_PATH.test(routePath)) {
     res.statusCode = 400;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ error: 'invalid path' }));
@@ -33,7 +51,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { status, text } = await forward(path, url.searchParams, req);
+    const { status, text } = await forward(routePath, url.searchParams, req);
     res.statusCode = status;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(text);

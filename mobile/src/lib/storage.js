@@ -40,6 +40,17 @@ export const savePlace = async (place) => {
   return next;
 };
 
+export const removeSavedPlace = async (id) => {
+  const current = await loadSavedPlaces();
+  const next = current.filter((p) => p.id !== id);
+  try {
+    await AsyncStorage.setItem(SAVED_KEY, JSON.stringify(next));
+  } catch {
+    // depolama kapalıysa sessizce devam et
+  }
+  return next;
+};
+
 export const loadRecentPlaces = async () => {
   try {
     const raw = await AsyncStorage.getItem(RECENT_KEY);

@@ -16,7 +16,10 @@
     },
     "android": {
       "package": "com.widlas.etus",
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"],
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#090B0F",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -34,7 +37,8 @@
           "locationWhenInUsePermission": "Yakınınızdaki durakları ve rotaları göstermek için konumunuza ihtiyaç var."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "expo-router"
     ]
   }
 }

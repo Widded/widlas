@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/kk.js": {
+      "includeFiles": "api/_kk/**"
+    }
+  }
+}
