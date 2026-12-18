@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, MapPin, Search, X, ChevronRight } from 'lucide-react-native';
 
 import ScreenHeader from '../components/ScreenHeader';
+import { OfflineBanner } from '../components/StateViews';
+import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines, allStopsDB } from '../data/db';
 import { getNearestBus } from '../services/kentkart';
 import { getLineColor } from '../lib/lineColors';
@@ -74,6 +76,7 @@ export default function StopLiveScreen() {
   const [updatedAt, setUpdatedAt] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [stopQuery, setStopQuery] = useState('');
+  const offline = useNetworkStatus();
 
   const loadStop = useCallback(async (targetStop, silent = false) => {
     if (!targetStop) return;
@@ -233,6 +236,12 @@ export default function StopLiveScreen() {
     <View style={styles.root}>
       <ScreenHeader title="Durakta Ne Var?" subtitle="KENTKART · CANLI" />
 
+      {offline && (
+        <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
+          <OfflineBanner text="Çevrimdışısın — seferler güncellenmiyor, son veriler gösteriliyor." />
+        </View>
+      )}
+
       {!stop ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="small" color={colors.muted} />
@@ -283,7 +292,17 @@ export default function StopLiveScreen() {
             </Pressable>
           </View>
 
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          {error ? (
+            <View style={styles.errorRow}>
+              <Text style={styles.errorText} numberOfLines={2}>
+                {error}
+              </Text>
+              <Pressable style={styles.errorRetry} onPress={() => loadStop(stop)}>
+                <RefreshCw size={12} color={colors.bg} />
+                <Text style={styles.errorRetryText}>Tekrar dene</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}>
             {rows.map((row) => (
@@ -422,7 +441,30 @@ const styles = StyleSheet.create({
   toolbarText: { color: colors.dim, fontSize: 10.5 },
   refreshBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   refreshText: { color: colors.muted, fontSize: 11.5, fontWeight: '600' },
-  errorText: { color: '#F87171', fontSize: 11.5, paddingHorizontal: 18, paddingBottom: 6 },
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 14,
+    marginBottom: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(248,113,113,0.3)',
+    backgroundColor: 'rgba(248,113,113,0.08)'
+  },
+  errorText: { flex: 1, color: '#FCA5A5', fontSize: 11.5, fontWeight: '600' },
+  errorRetry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.text
+  },
+  errorRetryText: { color: colors.bg, fontSize: 10.5, fontWeight: '800' },
   list: { paddingHorizontal: 14, gap: 8 },
   row: {
     flexDirection: 'row',

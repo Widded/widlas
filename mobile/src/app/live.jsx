@@ -13,6 +13,8 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import { Search, Bus, RefreshCw, ArrowLeftRight, ChevronRight } from 'lucide-react-native';
 
 import ScreenHeader from '../components/ScreenHeader';
+import { OfflineBanner, ErrorState, SkeletonList } from '../components/StateViews';
+import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines } from '../data/db';
 import { getLineBuses } from '../services/kentkart';
 import { getLineColor } from '../lib/lineColors';
@@ -45,6 +47,7 @@ export default function LiveScreen() {
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
   const [mapReady, setMapReady] = useState(false);
+  const offline = useNetworkStatus();
   const mapRef = useRef(null);
 
   const line = code ? etusLines[code] : null;
@@ -243,6 +246,12 @@ export default function LiveScreen() {
         </View>
       )}
 
+      {offline && (
+        <View style={{ paddingHorizontal: 14, paddingTop: 10 }}>
+          <OfflineBanner text="Çevrimdışısın — canlı araçlar güncellenmiyor." />
+        </View>
+      )}
+
       <View style={styles.infoRow}>
         <Text style={styles.infoText}>
           {buses.length} araç canlı
@@ -264,10 +273,12 @@ export default function LiveScreen() {
         </Pressable>
       </View>
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
       <ScrollView contentContainerStyle={styles.busList}>
-        {buses.length === 0 && !loading ? (
+        {loading && buses.length === 0 ? (
+          <SkeletonList count={3} />
+        ) : error && buses.length === 0 ? (
+          <ErrorState message={error} onRetry={() => loadBuses()} />
+        ) : buses.length === 0 ? (
           <Text style={styles.emptyText}>Şu an bu yönde canlı araç görünmüyor.</Text>
         ) : (
           buses.map((bus, idx) => {

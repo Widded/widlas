@@ -16,7 +16,7 @@ export default function WalkScreen() {
   const params = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { liveLocation } = useApp();
+  const { liveLocation, ensureLocationPermission } = useApp();
 
   const stop = {
     lat: Number(params.lat),
@@ -61,8 +61,8 @@ export default function WalkScreen() {
 
     (async () => {
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') {
+        const allowed = await ensureLocationPermission();
+        if (!allowed) {
           if (!cancelled) setError('Konum izni verilmedi.');
           return;
         }
@@ -94,7 +94,7 @@ export default function WalkScreen() {
       cancelled = true;
       sub?.remove();
     };
-  }, [validStop]);
+  }, [validStop, ensureLocationPermission]);
 
   useEffect(() => {
     if (position) fitBoth(position);

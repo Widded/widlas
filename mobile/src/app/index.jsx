@@ -19,6 +19,7 @@ import {
   Crosshair,
   History,
   Menu,
+  Bus,
   ChevronRight,
   ArrowLeftRight,
   Bookmark
@@ -33,6 +34,8 @@ import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
 import MenuSheet from '../components/MenuSheet';
+import { OfflineBanner } from '../components/StateViews';
+import useNetworkStatus from '../hooks/useNetworkStatus';
 import { colors, radius } from '../theme';
 
 const distanceMeters = (lat1, lon1, lat2, lon2) => {
@@ -60,6 +63,7 @@ export default function HomeScreen() {
     loadingRoute,
     recentPlaces,
     requestLocation,
+    ensureLocationPermission,
     selectDestination,
     selectOrigin,
     setOriginToMyLocation,
@@ -72,35 +76,34 @@ export default function HomeScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState('to');
   const [pickTarget, setPickTarget] = useState(null);
-  const [nearbyStop, setNearbyStop] = useState(null);
   const [nearbyEta, setNearbyEta] = useState([]);
   const [mapReady, setMapReady] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const offline = useNetworkStatus();
 
   const mapRef = useRef(null);
 
   const activeRoute = routes?.[selectedIdx] || null;
 
-  // En yakın durak
-  useEffect(() => {
-    if (!liveLocation || routes) {
-      setNearbyStop(null);
-      return;
-    }
-    let best = null;
+  // Yakın duraklar (haritada işaretlenir, ilki kartta gösterilir)
+  const nearbyStops = useMemo(() => {
+    if (!liveLocation || routes) return [];
+    const list = [];
     Object.values(allStopsDB).forEach((stop) => {
       if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) return;
-      const d = distanceMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon);
-      if (!best || d < best.distance) best = { stop, distance: d };
+      const distance = distanceMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon);
+      if (distance < 900) list.push({ stop, distance });
     });
-    setNearbyStop(best && best.distance < 900 ? best : null);
+    list.sort((a, b) => a.distance - b.distance);
+    return list.slice(0, 4);
   }, [liveLocation, routes]);
+  const nearbyStop = nearbyStops[0] || null;
 
   // En yakın durağın canlı ETA'sı (gelmezse statik hat rozetleri kalır)
   useEffect(() => {
     const stop = nearbyStop?.stop;
-    if (!stop?.id) {
+    if (!stop?.id || offline) {
       setNearbyEta([]);
       return undefined;
     }
@@ -130,7 +133,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [nearbyStop?.stop]);
+  }, [nearbyStop?.stop, offline]);
 
   // Canlı konum takibi (konum butonu aç/kapa)
   useEffect(() => {
@@ -140,11 +143,8 @@ export default function HomeScreen() {
 
     (async () => {
       try {
-        let perm = await Location.getForegroundPermissionsAsync();
-        if (perm.status !== 'granted') {
-          perm = await Location.requestForegroundPermissionsAsync();
-        }
-        if (perm.status !== 'granted') {
+        const allowed = await ensureLocationPermission();
+        if (!allowed) {
           if (!cancelled) setTracking(false);
           return;
         }
@@ -170,7 +170,7 @@ export default function HomeScreen() {
       cancelled = true;
       sub?.remove();
     };
-  }, [tracking, setLiveLocation]);
+  }, [tracking, setLiveLocation, ensureLocationPermission]);
 
   const routeCoords = useMemo(() => {
     if (!activeRoute?.routeGeometry?.length) return [];
@@ -284,30 +284,73 @@ export default function HomeScreen() {
           </Marker>
         )}
 
-        {activeRoute?.startStop?.lat && (
+        {!routes &&
+          nearbyStops.map(({ stop }, idx) => (
+            <Marker
+              key={`nearby_${stop.id || idx}`}
+              coordinate={{ latitude: stop.lat, longitude: stop.lon }}
+              tracksViewChanges={false}
+              anchor={{ x: 0.5, y: 0.5 }}
+              onPress={() =>
+                router.push({ pathname: '/stop-live', params: { stopId: stop.id } })
+              }
+            >
+              <View style={[styles.stopDot, idx === 0 && styles.stopDotNearest]}>
+                <View style={styles.stopDotInner} />
+              </View>
+            </Marker>
+          ))}
+
+        {activeRoute?.startStop?.lat && activeRoute?.startStop?.lon && (
           <Marker
-            coordinate={{
-              latitude: activeRoute.startStop.lat,
-              longitude: activeRoute.startStop.lon
-            }}
+            coordinate={{ latitude: activeRoute.startStop.lat, longitude: activeRoute.startStop.lon }}
             tracksViewChanges={false}
+            anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.pin, { borderColor: activeRoute.color || '#3B82F6' }]} />
+            <View style={styles.routePin}>
+              <View
+                style={[styles.routePinDot, { backgroundColor: activeRoute.color || '#3B82F6' }]}
+              />
+              <Text style={styles.routePinText}>Biniş</Text>
+            </View>
           </Marker>
         )}
 
-        {activeRoute?.endStop?.lat && (
+        {activeRoute?.isTransfer &&
+          activeRoute?.transferStop?.lat &&
+          activeRoute?.transferStop?.lon && (
+            <Marker
+              coordinate={{
+                latitude: activeRoute.transferStop.lat,
+                longitude: activeRoute.transferStop.lon
+              }}
+              tracksViewChanges={false}
+              anchor={{ x: 0.5, y: 0.5 }}
+            >
+              <View style={styles.routePin}>
+                <View style={[styles.routePinDot, { backgroundColor: '#F59E0B' }]} />
+                <Text style={styles.routePinText}>Aktarma</Text>
+              </View>
+            </Marker>
+          )}
+
+        {activeRoute?.endStop?.lat && activeRoute?.endStop?.lon && (
           <Marker
             coordinate={{ latitude: activeRoute.endStop.lat, longitude: activeRoute.endStop.lon }}
             tracksViewChanges={false}
+            anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.pin, { borderColor: '#F87171' }]} />
+            <View style={styles.routePin}>
+              <View style={[styles.routePinDot, { backgroundColor: '#F87171' }]} />
+              <Text style={styles.routePinText}>İniş</Text>
+            </View>
           </Marker>
         )}
       </MapView>
 
       {/* Üst alan */}
       <View style={[styles.topWrap, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
+        {offline && <OfflineBanner />}
         {routes && activeRoute ? (
           <View style={styles.routeHeader}>
             <Pressable style={styles.routeChip} onPress={() => openSearch('from')}>
@@ -340,6 +383,15 @@ export default function HomeScreen() {
             </Text>
             <Search size={17} color={colors.muted} />
           </Pressable>
+        )}
+
+        {routes && activeRoute && (
+          <View style={styles.routeToolsRow} pointerEvents="box-none">
+            <Pressable style={styles.fitBtn} onPress={fitRoute}>
+              <Crosshair size={14} color={colors.text} />
+              <Text style={styles.fitBtnText}>Rotaya sığdır</Text>
+            </Pressable>
+          </View>
         )}
 
         {pickTarget && (
@@ -448,7 +500,20 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {routes && <RouteSheet bottomInset={insets.bottom} />}
+      {routes && <RouteSheet />}
+
+      {!routes && !pickTarget && (
+        <View style={[styles.quickNav, { bottom: insets.bottom + 68 }]} pointerEvents="box-none">
+          <Pressable style={styles.quickNavBtn} onPress={() => router.push('/live')}>
+            <Bus size={14} color={colors.text} />
+            <Text style={styles.quickNavText}>Otobüs Nerede?</Text>
+          </Pressable>
+          <Pressable style={styles.quickNavBtn} onPress={() => router.push('/stop-live')}>
+            <MapPin size={14} color={colors.text} />
+            <Text style={styles.quickNavText}>Durakta Ne Var?</Text>
+          </Pressable>
+        </View>
+      )}
 
       {!routes && (
         <View style={[styles.bottomRow, { bottom: insets.bottom + 18 }]} pointerEvents="box-none">
@@ -622,6 +687,39 @@ const styles = StyleSheet.create({
     borderColor: colors.border
   },
   loadingText: { color: colors.text, fontSize: 12.5, fontWeight: '600' },
+  routeToolsRow: { flexDirection: 'row' },
+  fitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(17, 21, 27, 0.94)',
+    borderWidth: 1,
+    borderColor: colors.border
+  },
+  fitBtnText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
+  quickNav: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8
+  },
+  quickNavBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 38,
+    paddingHorizontal: 13,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(17, 21, 27, 0.94)',
+    borderWidth: 1,
+    borderColor: colors.border
+  },
+  quickNavText: { color: colors.text, fontSize: 12, fontWeight: '700' },
   bottomRow: {
     position: 'absolute',
     left: 0,
@@ -685,5 +783,30 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     backgroundColor: colors.surfaceElevated,
     borderWidth: 3
-  }
+  },
+  stopDot: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: 'rgba(17, 21, 27, 0.92)',
+    borderWidth: 2,
+    borderColor: '#9AA3AF',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  stopDotNearest: { width: 20, height: 20, borderRadius: 10, borderColor: '#2DD4BF' },
+  stopDotInner: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.white },
+  routePin: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(17, 21, 27, 0.96)',
+    borderWidth: 1,
+    borderColor: colors.border
+  },
+  routePinDot: { width: 7, height: 7, borderRadius: 4 },
+  routePinText: { color: colors.text, fontSize: 10, fontWeight: '800' }
 });

@@ -1,12 +1,10 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View
-} from 'react-native';
+  BottomSheetBackdrop,
+  BottomSheetModal,
+  BottomSheetScrollView
+} from '@gorhom/bottom-sheet';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -34,6 +32,26 @@ const ITEMS = [
 export default function MenuSheet({ visible, onClose }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const sheetRef = useRef(null);
+  const snapPoints = useMemo(() => ['66%'], []);
+
+  useEffect(() => {
+    if (visible) sheetRef.current?.present();
+    else sheetRef.current?.dismiss();
+  }, [visible]);
+
+  const renderBackdrop = useCallback(
+    (props) => (
+      <BottomSheetBackdrop
+        {...props}
+        disappearsOnIndex={-1}
+        appearsOnIndex={0}
+        opacity={0.55}
+        pressBehavior="close"
+      />
+    ),
+    []
+  );
 
   const go = (href) => {
     onClose();
@@ -41,58 +59,57 @@ export default function MenuSheet({ visible, onClose }) {
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + 14 }]}>
-          <View style={styles.grabberBox}>
-            <View style={styles.grabber} />
-          </View>
-          <View style={styles.header}>
-            <Text style={styles.title}>Menü</Text>
-            <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
-              <X size={18} color={colors.text} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-            {ITEMS.map(({ id, title, desc, icon: Icon, href }) => (
-              <Pressable key={id} style={styles.item} onPress={() => go(href)}>
-                <View style={styles.iconWrap}>
-                  <Icon size={18} color={colors.text} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.itemTitle}>{title}</Text>
-                  <Text style={styles.itemDesc}>{desc}</Text>
-                </View>
-                <ChevronRight size={16} color={colors.dim} />
-              </Pressable>
-            ))}
-          </ScrollView>
+    <BottomSheetModal
+      ref={sheetRef}
+      index={0}
+      snapPoints={snapPoints}
+      enablePanDownToClose
+      enableDynamicSizing={false}
+      backdropComponent={renderBackdrop}
+      backgroundStyle={styles.sheetBg}
+      handleIndicatorStyle={styles.handle}
+      onDismiss={onClose}
+    >
+      <BottomSheetScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 18 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.header}>
+          <Text style={styles.title}>Menü</Text>
+          <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
+            <X size={18} color={colors.text} />
+          </Pressable>
         </View>
-      </View>
-    </Modal>
+        <View style={styles.list}>
+          {ITEMS.map(({ id, title, desc, icon: Icon, href }) => (
+            <Pressable key={id} style={styles.item} onPress={() => go(href)}>
+              <View style={styles.iconWrap}>
+                <Icon size={18} color={colors.text} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.itemTitle}>{title}</Text>
+                <Text style={styles.itemDesc}>{desc}</Text>
+              </View>
+              <ChevronRight size={16} color={colors.dim} />
+            </Pressable>
+          ))}
+        </View>
+      </BottomSheetScrollView>
+    </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
-  sheet: {
-    maxHeight: '82%',
-    backgroundColor: '#0D1017',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 14
-  },
-  grabberBox: { alignItems: 'center', paddingTop: 9, paddingBottom: 4 },
-  grabber: { width: 38, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)' },
+  sheetBg: { backgroundColor: '#0D1017' },
+  handle: { backgroundColor: 'rgba(255,255,255,0.22)', width: 40 },
+  content: { paddingHorizontal: 14 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 4,
-    paddingVertical: 8
+    paddingTop: 2,
+    paddingBottom: 10
   },
   title: { color: colors.text, fontSize: 18, fontWeight: '800' },
   closeBtn: {
@@ -103,7 +120,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  list: { gap: 8, paddingBottom: 6 },
+  list: { gap: 8 },
   item: {
     flexDirection: 'row',
     alignItems: 'center',

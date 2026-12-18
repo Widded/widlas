@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking as RNLinking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import * as Linking from 'expo-linking';
+import { MapPin } from 'lucide-react-native';
 
 import { calculateSmartRoute } from '../data/routes';
 import {
@@ -11,6 +12,7 @@ import {
   loadRecentPlaces,
   addRecentPlace
 } from '../lib/storage';
+import { colors, radius } from '../theme';
 
 const AppContext = createContext(null);
 
@@ -30,9 +32,11 @@ export function AppProvider({ children }) {
   const [savedPlaces, setSavedPlaces] = useState([]);
   const [recentPlaces, setRecentPlaces] = useState([]);
   const [toast, setToast] = useState(null);
+  const [primerVisible, setPrimerVisible] = useState(false);
 
   const toastTimer = useRef(null);
   const selectDestRef = useRef(null);
+  const primerResolveRef = useRef(null);
 
   const showToast = useCallback((message, duration = 2800) => {
     setToast(message);
@@ -40,16 +44,60 @@ export function AppProvider({ children }) {
     toastTimer.current = setTimeout(() => setToast(null), duration);
   }, []);
 
+  const askLocationPrimer = useCallback(
+    () =>
+      new Promise((resolve) => {
+        primerResolveRef.current = resolve;
+        setPrimerVisible(true);
+      }),
+    []
+  );
+
+  const finishLocationPrimer = useCallback((allowed) => {
+    setPrimerVisible(false);
+    const resolve = primerResolveRef.current;
+    primerResolveRef.current = null;
+    resolve?.(allowed);
+  }, []);
+
+  const openSettingsAlert = useCallback(() => {
+    Alert.alert(
+      'Konum izni kapalı',
+      'Yakınındaki durakları ve canlı ETA’yı görmek için Ayarlar’dan konum iznini açabilirsin.',
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        { text: 'Ayarları Aç', onPress: () => RNLinking.openSettings() }
+      ]
+    );
+  }, []);
+
+  // Sistem izni pat diye çıkmasın: önce açıklama, sonra izin.
+  // Reddedilmiş ve tekrar sorulamıyorsa Ayarlar'a yönlendir.
+  const ensureLocationPermission = useCallback(async () => {
+    let perm = await Location.getForegroundPermissionsAsync();
+    if (perm.status === 'granted') return true;
+
+    if (perm.status === 'undetermined' || perm.canAskAgain) {
+      const proceed = await askLocationPrimer();
+      if (!proceed) return false;
+      perm = await Location.requestForegroundPermissionsAsync();
+    }
+
+    if (perm.status === 'granted') return true;
+
+    if (!perm.canAskAgain) {
+      openSettingsAlert();
+    } else {
+      Alert.alert('Konum izni verilmedi', 'Bu özellik için konum iznine ihtiyaç var.');
+    }
+    return false;
+  }, [askLocationPrimer, openSettingsAlert]);
+
   const requestLocation = useCallback(async () => {
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert(
-          'Konum izni gerekli',
-          'Yakınındaki durakları ve rotaları göstermek için konum iznine izin ver.'
-        );
-        return null;
-      }
+      const allowed = await ensureLocationPermission();
+      if (!allowed) return null;
+
       const pos = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced
       });
@@ -60,7 +108,7 @@ export function AppProvider({ children }) {
       Alert.alert('Konum alınamadı', 'Lütfen tekrar dene.');
       return null;
     }
-  }, []);
+  }, [ensureLocationPermission]);
 
   // Açılış: kayıtlı veriler + izin varsa sessiz konum
   useEffect(() => {
@@ -224,6 +272,7 @@ export function AppProvider({ children }) {
     toast,
     showToast,
     requestLocation,
+    ensureLocationPermission,
     selectDestination,
     selectOrigin,
     setOriginToMyLocation,
@@ -247,6 +296,7 @@ export function AppProvider({ children }) {
     toast,
     showToast,
     requestLocation,
+    ensureLocationPermission,
     selectDestination,
     selectOrigin,
     setOriginToMyLocation,
@@ -257,5 +307,94 @@ export function AppProvider({ children }) {
     planRoute
   ]);
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <LocationPrimer
+        visible={primerVisible}
+        onAllow={() => finishLocationPrimer(true)}
+        onCancel={() => finishLocationPrimer(false)}
+      />
+    </AppContext.Provider>
+  );
 }
+
+function LocationPrimer({ visible, onAllow, onCancel }) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View style={styles.primerBackdrop}>
+        <View style={styles.primerCard}>
+          <View style={styles.primerIcon}>
+            <MapPin size={22} color={colors.text} />
+          </View>
+          <Text style={styles.primerTitle}>Konumunu kullan</Text>
+          <Text style={styles.primerText}>
+            Yakınındaki durakları, canlı ETA’yı ve sana en yakın rotayı göstermek için konumuna
+            ihtiyacımız var. Konumun cihazında kalır; reklam için kullanılmaz.
+          </Text>
+          <Pressable style={styles.primerPrimary} onPress={onAllow}>
+            <Text style={styles.primerPrimaryText}>İzin Ver</Text>
+          </Pressable>
+          <Pressable style={styles.primerSecondary} onPress={onCancel}>
+            <Text style={styles.primerSecondaryText}>Şimdi Değil</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  primerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24
+  },
+  primerCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 22,
+    backgroundColor: '#10141B',
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 20,
+    alignItems: 'center'
+  },
+  primerIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12
+  },
+  primerTitle: { color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 8 },
+  primerText: {
+    color: colors.muted,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginBottom: 16
+  },
+  primerPrimary: {
+    width: '100%',
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: colors.text,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  primerPrimaryText: { color: colors.bg, fontSize: 14, fontWeight: '800' },
+  primerSecondary: {
+    width: '100%',
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 6
+  },
+  primerSecondaryText: { color: colors.muted, fontSize: 13, fontWeight: '600' }
+});

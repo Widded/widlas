@@ -38,7 +38,20 @@
         }
       ],
       "expo-sharing",
-      "expo-router"
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#090B0F",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#090B0F",
+            "image": "./assets/splash-icon.png"
+          }
+        }
+      ]
     ]
   }
 }
