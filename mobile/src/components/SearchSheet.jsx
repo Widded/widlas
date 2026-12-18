@@ -1,17 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
+  BackHandler,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  useWindowDimensions,
   View
 } from 'react-native';
 import {
@@ -45,55 +42,27 @@ export default function SearchSheet({
   canClose = true
 }) {
   const { liveLocation, savedPlaces, recentPlaces } = useApp();
-  const { height: windowHeight } = useWindowDimensions();
 
-  const [rendered, setRendered] = useState(visible);
   const [target, setTarget] = useState(initialTarget);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [focused, setFocused] = useState(false);
 
-  const progress = useRef(new Animated.Value(0)).current;
   const inputRef = useRef(null);
   const requestIdRef = useRef(0);
 
-  // Açılınca içeriği sıfırla ve Modal'ı monte et
+  // Açılınca içeriği sıfırla; klavyeyi native slide bitince aç
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) return undefined;
     setTarget(initialTarget);
     setQuery('');
     setResults([]);
     setSearching(false);
     setFocused(false);
-    setRendered(true);
+    const timer = setTimeout(() => inputRef.current?.focus(), 260);
+    return () => clearTimeout(timer);
   }, [visible, initialTarget]);
-
-  // Mount olduktan sonra yay ile aç; kapanışta kısa süre aşağı kayıp unmount
-  useEffect(() => {
-    if (!rendered) return undefined;
-    if (visible) {
-      progress.setValue(0);
-      Animated.spring(progress, {
-        toValue: 1,
-        useNativeDriver: true,
-        damping: 24,
-        stiffness: 260,
-        mass: 0.9
-      }).start();
-      const timer = setTimeout(() => inputRef.current?.focus(), 240);
-      return () => clearTimeout(timer);
-    }
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: 190,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true
-    }).start(({ finished }) => {
-      if (finished) setRendered(false);
-    });
-    return undefined;
-  }, [rendered, visible, progress]);
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -147,31 +116,28 @@ export default function SearchSheet({
     close();
   };
 
-  if (!rendered) return null;
+  // Android geri tuşu: modal değil, ekran içi katman olduğu için kendimiz yakalıyoruz.
+  useEffect(() => {
+    if (!visible) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (canClose) onClose?.();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, canClose, onClose]);
 
-  const translateY = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [Math.max(windowHeight * 0.7, 420), 0]
-  });
+  if (!visible) return null;
 
   return (
-    <Modal
-      visible={rendered}
-      transparent
-      animationType="none"
-      onRequestClose={close}
-    >
-      <View style={styles.root}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: progress }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={close} />
-        </Animated.View>
+    <View style={styles.root}>
+      <Pressable style={[StyleSheet.absoluteFill, styles.backdrop]} onPress={close} />
 
-        <KeyboardAvoidingView
-          style={styles.kav}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          pointerEvents="box-none"
-        >
-          <Animated.View style={[styles.sheet, { transform: [{ translateY }] }]}>
+      <KeyboardAvoidingView
+        style={styles.kav}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        pointerEvents="box-none"
+      >
+        <View style={styles.sheet}>
             <View style={styles.grabberBox}>
               <View style={styles.grabber} />
             </View>
@@ -402,11 +368,10 @@ export default function SearchSheet({
                   </Section>
                 </>
               )}
-            </ScrollView>
-          </Animated.View>
-        </KeyboardAvoidingView>
-      </View>
-    </Modal>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -437,7 +402,11 @@ function Row({ onPress, icon, title, subtitle }) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  root: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 3000,
+    elevation: 30
+  },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.58)' },
   kav: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
