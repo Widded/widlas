@@ -32,6 +32,7 @@ import { INITIAL_REGION, mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
+import MenuSheet from '../components/MenuSheet';
 import { colors, radius } from '../theme';
 
 const distanceMeters = (lat1, lon1, lat2, lon2) => {
@@ -75,6 +76,7 @@ export default function HomeScreen() {
   const [nearbyEta, setNearbyEta] = useState([]);
   const [mapReady, setMapReady] = useState(false);
   const [tracking, setTracking] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const mapRef = useRef(null);
 
@@ -474,7 +476,7 @@ export default function HomeScreen() {
             <Crosshair size={19} color={tracking ? colors.blue : colors.text} />
             {tracking && <View style={styles.locateDot} />}
           </Pressable>
-          <Pressable style={styles.menuBtn} onPress={() => router.push('/menu')}>
+          <Pressable style={styles.menuBtn} onPress={() => setMenuOpen(true)}>
             <Menu size={17} color={colors.text} />
             <Text style={styles.menuBtnText}>Menü</Text>
           </Pressable>
@@ -493,6 +495,8 @@ export default function HomeScreen() {
         onUseMyLocation={handleUseMyLocation}
         onPickOnMap={(target) => setPickTarget(target)}
       />
+
+      <MenuSheet visible={menuOpen} onClose={() => setMenuOpen(false)} />
     </View>
   );
 }
