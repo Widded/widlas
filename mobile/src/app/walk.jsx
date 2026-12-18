@@ -32,6 +32,7 @@ export default function WalkScreen() {
   );
   const [error, setError] = useState('');
   const [mapReady, setMapReady] = useState(false);
+  const [compassHeading, setCompassHeading] = useState(null);
   const mapRef = useRef(null);
   const fittedRef = useRef(false);
 
@@ -99,9 +100,30 @@ export default function WalkScreen() {
     if (position) fitBoth(position);
   }, [position, fitBoth]);
 
+  // Pusula: ok, telefonun baktığı yöne göre dönsün
+  useEffect(() => {
+    let cancelled = false;
+    let sub = null;
+    Location.watchHeadingAsync((h) => {
+      if (cancelled) return;
+      const value = h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
+      if (Number.isFinite(value) && value >= 0) setCompassHeading(value);
+    })
+      .then((subscription) => {
+        if (cancelled) subscription.remove();
+        else sub = subscription;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
+  }, []);
+
   const distance = position ? distanceMeters(position, stop) : null;
   const bearing = position ? bearingDegrees(position, stop) : null;
-  const arrow = position ? relativeArrowDegrees(bearing, position.heading ?? NaN) : 0;
+  const heading = compassHeading ?? position?.heading ?? NaN;
+  const arrow = position ? relativeArrowDegrees(bearing, heading) : 0;
   const arrived = distance != null && distance < 25;
 
   return (
@@ -137,6 +159,7 @@ export default function WalkScreen() {
               <Marker
                 coordinate={{ latitude: position.lat, longitude: position.lon }}
                 anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
               >
                 <View style={styles.userPuck}>
                   <View style={styles.userPuckInner} />

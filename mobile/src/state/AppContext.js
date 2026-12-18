@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import * as Location from 'expo-location';
 import * as Linking from 'expo-linking';
@@ -96,6 +96,8 @@ export function AppProvider({ children }) {
     if (!origin?.lat || !dest?.lat) return;
     setLoadingRoute(true);
     try {
+      // Ağır rota hesabı JS thread'ini bloklamadan önce yükleme göstergesi çizilsin.
+      await new Promise((resolve) => setTimeout(resolve, 30));
       const result = await calculateSmartRoute(origin.lat, origin.lon, dest.lat, dest.lon);
       const list = result?.routes || (Array.isArray(result) ? result : []);
       if (!list.length) {
@@ -209,8 +211,9 @@ export function AppProvider({ children }) {
     return () => sub.remove();
   }, []);
 
-  const value = {
+  const value = useMemo(() => ({
     liveLocation,
+    setLiveLocation,
     fromLocation,
     toLocation,
     routes,
@@ -232,7 +235,27 @@ export function AppProvider({ children }) {
     planRoute,
     setRoutes,
     setToLocation
-  };
+  }), [
+    liveLocation,
+    fromLocation,
+    toLocation,
+    routes,
+    selectedIdx,
+    loadingRoute,
+    savedPlaces,
+    recentPlaces,
+    toast,
+    showToast,
+    requestLocation,
+    selectDestination,
+    selectOrigin,
+    setOriginToMyLocation,
+    swapLocations,
+    clearRoute,
+    saveDestination,
+    removeSaved,
+    planRoute
+  ]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

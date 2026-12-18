@@ -212,6 +212,7 @@ export default function LiveScreen() {
                 key={`bus_${bus.busId || idx}`}
                 coordinate={{ latitude: lat, longitude: lng }}
                 anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
               >
                 <View style={[styles.busMarker, { backgroundColor: color }]}>
                   <Bus size={12} color={colors.white} />

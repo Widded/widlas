@@ -51,6 +51,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const {
     liveLocation,
+    setLiveLocation,
     fromLocation,
     toLocation,
     routes,
@@ -73,6 +74,7 @@ export default function HomeScreen() {
   const [nearbyStop, setNearbyStop] = useState(null);
   const [nearbyEta, setNearbyEta] = useState([]);
   const [mapReady, setMapReady] = useState(false);
+  const [tracking, setTracking] = useState(false);
 
   const mapRef = useRef(null);
 
@@ -127,6 +129,46 @@ export default function HomeScreen() {
       cancelled = true;
     };
   }, [nearbyStop?.stop]);
+
+  // Canlı konum takibi (konum butonu aç/kapa)
+  useEffect(() => {
+    if (!tracking) return undefined;
+    let cancelled = false;
+    let sub = null;
+
+    (async () => {
+      try {
+        let perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted') {
+          perm = await Location.requestForegroundPermissionsAsync();
+        }
+        if (perm.status !== 'granted') {
+          if (!cancelled) setTracking(false);
+          return;
+        }
+        const subscription = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 4000,
+            distanceInterval: 8
+          },
+          (loc) => {
+            if (cancelled) return;
+            setLiveLocation({ lat: loc.coords.latitude, lon: loc.coords.longitude });
+          }
+        );
+        if (cancelled) subscription.remove();
+        else sub = subscription;
+      } catch {
+        if (!cancelled) setTracking(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      sub?.remove();
+    };
+  }, [tracking, setLiveLocation]);
 
   const routeCoords = useMemo(() => {
     if (!activeRoute?.routeGeometry?.length) return [];
@@ -214,7 +256,7 @@ export default function HomeScreen() {
         {liveLocation && (
           <Marker
             coordinate={{ latitude: liveLocation.lat, longitude: liveLocation.lon }}
-            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
           >
             <View style={styles.userPuck}>
               <View style={styles.userPuckInner} />
@@ -225,7 +267,7 @@ export default function HomeScreen() {
         {fromLocation?.lat && (
           <Marker
             coordinate={{ latitude: fromLocation.lat, longitude: fromLocation.lon }}
-            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
           >
             <View style={[styles.pin, { borderColor: colors.text }]} />
           </Marker>
@@ -234,7 +276,7 @@ export default function HomeScreen() {
         {toLocation?.lat && (
           <Marker
             coordinate={{ latitude: toLocation.lat, longitude: toLocation.lon }}
-            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
           >
             <View style={[styles.pin, { borderColor: '#F87171' }]} />
           </Marker>
@@ -246,7 +288,7 @@ export default function HomeScreen() {
               latitude: activeRoute.startStop.lat,
               longitude: activeRoute.startStop.lon
             }}
-            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
           >
             <View style={[styles.pin, { borderColor: activeRoute.color || '#3B82F6' }]} />
           </Marker>
@@ -255,7 +297,7 @@ export default function HomeScreen() {
         {activeRoute?.endStop?.lat && (
           <Marker
             coordinate={{ latitude: activeRoute.endStop.lat, longitude: activeRoute.endStop.lon }}
-            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
           >
             <View style={[styles.pin, { borderColor: '#F87171' }]} />
           </Marker>
@@ -409,23 +451,28 @@ export default function HomeScreen() {
       {!routes && (
         <View style={[styles.bottomRow, { bottom: insets.bottom + 18 }]} pointerEvents="box-none">
           <Pressable
-            style={styles.locateBtn}
+            style={[styles.locateBtn, tracking && styles.locateBtnActive]}
             onPress={async () => {
-              const loc = liveLocation || (await requestLocation());
-              if (loc) {
-                mapRef.current?.animateToRegion(
-                  {
-                    latitude: loc.lat,
-                    longitude: loc.lon,
-                    latitudeDelta: 0.02,
-                    longitudeDelta: 0.02
-                  },
-                  500
-                );
+              if (tracking) {
+                setTracking(false);
+                return;
               }
+              const loc = liveLocation || (await requestLocation());
+              if (!loc) return;
+              setTracking(true);
+              mapRef.current?.animateToRegion(
+                {
+                  latitude: loc.lat,
+                  longitude: loc.lon,
+                  latitudeDelta: 0.02,
+                  longitudeDelta: 0.02
+                },
+                500
+              );
             }}
           >
-            <Crosshair size={19} color={colors.text} />
+            <Crosshair size={19} color={tracking ? colors.blue : colors.text} />
+            {tracking && <View style={styles.locateDot} />}
           </Pressable>
           <Pressable style={styles.menuBtn} onPress={() => router.push('/menu')}>
             <Menu size={17} color={colors.text} />
@@ -589,6 +636,16 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center'
+  },
+  locateBtnActive: { borderColor: 'rgba(96, 165, 250, 0.55)' },
+  locateDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.blue
   },
   menuBtn: {
     height: 42,

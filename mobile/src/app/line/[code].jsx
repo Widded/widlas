@@ -119,6 +119,7 @@ export default function LineDetailScreen() {
                 key={`stop_marker_${stop.id}_${idx}`}
                 coordinate={{ latitude: stop.lat, longitude: stop.lon }}
                 anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
               >
                 <View style={[styles.stopDot, { borderColor: color }]} />
               </Marker>
