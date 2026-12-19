@@ -19,16 +19,23 @@ import {
   ArrowLeftRight,
   ChevronRight,
   LocateFixed,
-  X
+  X,
+  MapPin,
+  Crosshair
 } from 'lucide-react-native';
 
 import ScreenHeader from '../components/ScreenHeader';
-import { OfflineBanner, ErrorState, SkeletonList, NoBusState } from '../components/StateViews';
+import { OfflineBanner, ErrorState, SkeletonList } from '../components/StateViews';
 import HeadingCone from '../components/HeadingCone';
 import useNetworkStatus from '../hooks/useNetworkStatus';
-import { etusLines } from '../data/db';
-import { getLineBuses } from '../services/kentkart';
+import { etusLines, allStopsDB } from '../data/db';
+import { getLineBuses, getNearestBus } from '../services/kentkart';
 import { getLineColor, getLineInk } from '../lib/lineColors';
+import {
+  mergeOfficialEta,
+  arrivalTimesForStop,
+  haversineMeters
+} from '../lib/liveEta';
 import { mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
@@ -51,6 +58,11 @@ const destOf = (headSign) => {
   return parts.length > 1 ? parts[parts.length - 1] : String(headSign || '');
 };
 
+const fmtDist = (m) => {
+  if (m == null || !Number.isFinite(m)) return '';
+  return m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m)} m`;
+};
+
 const fmtTime = (ts) =>
   new Date(ts).toLocaleTimeString('tr-TR', {
     hour: '2-digit',
@@ -58,29 +70,92 @@ const fmtTime = (ts) =>
     second: '2-digit'
   });
 
+const coord = (value) =>
+  value === null || value === undefined || value === '' ? NaN : Number(value);
+
+const ALL_STOPS = Object.values(allStopsDB).filter(
+  (s) => s && Number.isFinite(s.lat) && Number.isFinite(s.lon)
+);
+
 const LINES = Object.values(etusLines).sort((a, b) => {
   const na = parseInt(a.code, 10) || 999;
   const nb = parseInt(b.code, 10) || 999;
   return na - nb || a.code.localeCompare(b.code, 'tr');
 });
 
+const findNearestStop = (pos) => {
+  if (!pos) return null;
+  let best = null;
+  ALL_STOPS.forEach((stop) => {
+    const distance = haversineMeters(pos.lat, pos.lon, stop.lat, stop.lon);
+    if (!best || distance < best.distance) best = { stop, distance };
+  });
+  return best;
+};
+
+const lineServesStop = (line, stop) => {
+  if (!line || !stop) return false;
+  const targetName = normalize(stop.name);
+  return (line.directions || []).some((dir) =>
+    (dir.stopIds || []).some((id) => {
+      const s = allStopsDB[id];
+      return s && (String(s.id) === String(stop.id) || normalize(s.name) === targetName);
+    })
+  );
+};
+
+const findStopInDirection = (dir, stop) => {
+  if (!dir || !stop) return null;
+  const ids = dir.stopIds || [];
+  const direct = ids.map((id) => allStopsDB[id]).find((s) => s && String(s.id) === String(stop.id));
+  if (direct) return direct;
+  const targetName = normalize(stop.name);
+  return ids.map((id) => allStopsDB[id]).find((s) => s && normalize(s.name) === targetName) || null;
+};
+
+const nearestStopOnDirection = (dir, pos) => {
+  if (!dir || !pos) return null;
+  let best = null;
+  (dir.stopIds || []).forEach((id) => {
+    const stop = allStopsDB[id];
+    if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) return;
+    const distance = haversineMeters(pos.lat, pos.lon, stop.lat, stop.lon);
+    if (!best || distance < best.distance) best = { stop, distance };
+  });
+  return best;
+};
+
 export default function LiveScreen() {
   const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
+  const { liveLocation, requestLocation } = useApp();
   const [code, setCode] = useState(null);
   const [dirIdx, setDirIdx] = useState(0);
   const [query, setQuery] = useState('');
-  const [buses, setBuses] = useState([]);
+  const [directionsData, setDirectionsData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapDelta, setMapDelta] = useState(0.06);
   const [focusedBusKey, setFocusedBusKey] = useState(null);
-  const { liveLocation } = useApp();
   const offline = useNetworkStatus();
   const mapRef = useRef(null);
   const inFlightRef = useRef(false);
+  const manualDirRef = useRef(false);
+  const autoPickedRef = useRef(false);
+  const lastUserStopRef = useRef(null);
+  const liveLocationRef = useRef(liveLocation);
+  useEffect(() => {
+    liveLocationRef.current = liveLocation;
+  }, [liveLocation]);
+
+  const userStop = useMemo(() => findNearestStop(liveLocation), [liveLocation]);
+  const userStopRef = useRef(userStop);
+  useEffect(() => {
+    userStopRef.current = userStop;
+  }, [userStop]);
+  const userStopId = userStop?.stop?.id || null;
 
   const line = code ? etusLines[code] : null;
   const dir = line?.directions?.[dirIdx] || line?.directions?.[0];
@@ -88,22 +163,38 @@ export default function LiveScreen() {
   const inkColor = getLineInk(color);
   const dirDest = destOf(dir?.headSign) || 'Yön';
 
+  const activeInfo =
+    directionsData.find((d) => d.idx === dirIdx) || directionsData[0] || null;
+  const mapDir = activeInfo?.dirData || dir;
   const pathCoords = useMemo(
-    () => (dir?.path || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
-    [dir]
+    () => (mapDir?.path || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
+    [mapDir]
   );
+  const mapBuses = activeInfo?.rawBuses || [];
+  const upcoming = activeInfo?.buses || [];
+  const nextBus = upcoming[0] || null;
+  const secondBus = upcoming[1] || null;
+  const activeStop = activeInfo?.stop || null;
 
   const filteredLines = useMemo(() => {
     const q = normalize(query.trim());
-    if (!q) return LINES;
-    return LINES.filter(
-      (l) =>
-        normalize(l.code).includes(q) ||
-        (l.directions || []).some((d) => normalize(d.headSign).includes(q))
-    );
-  }, [query]);
+    let list = LINES;
+    if (q) {
+      list = LINES.filter(
+        (l) =>
+          normalize(l.code).includes(q) ||
+          (l.directions || []).some((d) => normalize(d.headSign).includes(q))
+      );
+    }
+    if (!userStop) return list;
+    return [...list].sort((a, b) => {
+      const sa = lineServesStop(a, userStop.stop) ? 0 : 1;
+      const sb = lineServesStop(b, userStop.stop) ? 0 : 1;
+      return sa - sb;
+    });
+  }, [query, userStop]);
 
-  const loadBuses = useCallback(
+  const loadArrivals = useCallback(
     async (silent = false) => {
       if (!code) return;
       if (inFlightRef.current) return;
@@ -113,8 +204,85 @@ export default function LiveScreen() {
         setError('');
       }
       try {
-        const list = await getLineBuses({ code, direction: dirIdx });
-        setBuses(list || []);
+        const currentLine = etusLines[code];
+        if (!currentLine) return;
+        const loc = liveLocationRef.current;
+        const uStop = userStopRef.current?.stop || null;
+        const dirs = currentLine.directions || [];
+
+        const infos = dirs.map((dirData, idx) => {
+          const matched = uStop ? findStopInDirection(dirData, uStop) : null;
+          if (matched) {
+            const distance = loc
+              ? haversineMeters(loc.lat, loc.lon, matched.lat, matched.lon)
+              : userStopRef.current?.distance ?? null;
+            return { idx, dirData, stop: matched, matchedUser: true, distance };
+          }
+          if (loc) {
+            const near = nearestStopOnDirection(dirData, loc);
+            if (near) {
+              return {
+                idx,
+                dirData,
+                stop: near.stop,
+                matchedUser: false,
+                distance: near.distance
+              };
+            }
+          }
+          return { idx, dirData, stop: null, matchedUser: false, distance: null };
+        });
+
+        const results = await Promise.all(
+          infos.map(async (info) => {
+            const lineBuses = await getLineBuses({ code, direction: info.idx });
+            let nearBuses = [];
+            if (info.stop) {
+              try {
+                const near = await getNearestBus({
+                  stopId: info.stop.id,
+                  lat: info.stop.lat,
+                  lng: info.stop.lon
+                });
+                nearBuses = near.busList || [];
+              } catch {
+                // Resmi durak süresi alınamazsa güzergâh projeksiyonu kullanılır.
+              }
+            }
+            const merged = mergeOfficialEta(lineBuses, nearBuses, code, info.idx);
+            const buses = info.stop
+              ? arrivalTimesForStop({
+                  buses: merged,
+                  path: info.dirData.path,
+                  targetStop: info.stop,
+                  stopCount: info.dirData.stopIds?.length || 20
+                })
+              : [];
+            return { ...info, rawBuses: lineBuses, buses };
+          })
+        );
+
+        setDirectionsData(results);
+
+        if (!manualDirRef.current && !autoPickedRef.current && results.length > 0) {
+          const best = [...results].sort((a, b) => {
+            if (a.matchedUser !== b.matchedUser) return a.matchedUser ? -1 : 1;
+            if (!a.matchedUser && !b.matchedUser) {
+              const da = a.distance ?? Number.POSITIVE_INFINITY;
+              const db = b.distance ?? Number.POSITIVE_INFINITY;
+              if (Math.abs(da - db) > 25) return da - db;
+            }
+            const ea = a.buses[0]?.eta;
+            const eb = b.buses[0]?.eta;
+            if (ea != null && eb != null) return ea - eb;
+            if (ea != null) return -1;
+            if (eb != null) return 1;
+            return (a.distance ?? 1e9) - (b.distance ?? 1e9);
+          })[0];
+          autoPickedRef.current = true;
+          if (best) setDirIdx(best.idx);
+        }
+
         setUpdatedAt(Date.now());
         setError('');
       } catch (e) {
@@ -130,18 +298,24 @@ export default function LiveScreen() {
         if (!silent) setLoading(false);
       }
     },
-    [code, dirIdx]
+    [code]
   );
 
-  // 5 sn'de bir sessiz yenile; sadece ekran odaktayken çalışır.
+  // Seçili hat için iki yönün durağa varış sürelerini yükle; 5 sn'de bir yenile.
   useEffect(() => {
-    if (!code || !isFocused) return undefined;
-    setBuses([]);
+    if (!code || !line || !isFocused) return undefined;
+    if (lastUserStopRef.current !== userStopId) {
+      lastUserStopRef.current = userStopId;
+      manualDirRef.current = false;
+      autoPickedRef.current = false;
+    }
+    setDirectionsData([]);
     setUpdatedAt(null);
-    loadBuses();
-    const timer = setInterval(() => loadBuses(true), 5000);
+    setError('');
+    loadArrivals();
+    const timer = setInterval(() => loadArrivals(true), 5000);
     return () => clearInterval(timer);
-  }, [code, dirIdx, isFocused, loadBuses]);
+  }, [code, line, userStopId, isFocused, loadArrivals]);
 
   const fitPath = useCallback(() => {
     if (!mapReady || !mapRef.current || pathCoords.length < 2) return;
@@ -159,6 +333,47 @@ export default function LiveScreen() {
     return (
       <View style={styles.root}>
         <ScreenHeader title="Otobüs Nerede?" subtitle="KENTKART · CANLI" />
+
+        <View style={styles.contextCard}>
+          <View style={styles.contextRow}>
+            <View
+              style={[
+                styles.contextIcon,
+                userStop ? styles.contextIconReady : styles.contextIconWait
+              ]}
+            >
+              {userStop ? (
+                <MapPin size={19} color="#86EFAC" />
+              ) : (
+                <Crosshair size={19} color="#93C5FD" />
+              )}
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.contextEyebrow}>
+                {userStop ? 'BULUNDUĞUN DURAK' : 'KONUM GEREKLİ'}
+              </Text>
+              <Text style={styles.contextTitle} numberOfLines={1}>
+                {userStop ? userStop.stop.name : 'Durağına varış süresini gör'}
+              </Text>
+              <Text style={styles.contextSub} numberOfLines={2}>
+                {userStop
+                  ? `${fmtDist(userStop.distance)} uzakta · Hattı seç, kaç dakikada geleceğini gör`
+                  : 'Konumunu kullan; seçtiğin hattın bulunduğun durağa kaç dakikada geleceğini hesaplayalım.'}
+              </Text>
+            </View>
+          </View>
+          {!userStop ? (
+            <Pressable
+              onPress={() => requestLocation()}
+              style={({ pressed }) => [styles.contextBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Konumumu kullan"
+            >
+              <Crosshair size={15} color={colors.bg} />
+              <Text style={styles.contextBtnText}>Konumumu Kullan</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         <View style={styles.searchWrap}>
           <Search size={18} color={colors.muted} />
@@ -237,17 +452,24 @@ export default function LiveScreen() {
             filteredLines.map((l) => {
               const lineColor = getLineColor(l.code, l.color);
               const dest = destOf(l.directions?.[0]?.headSign) || `Hat ${l.code}`;
+              const serves = userStop ? lineServesStop(l, userStop.stop) : false;
               return (
                 <Pressable
                   key={l.code}
                   style={({ pressed }) => [styles.lineCard, pressed && styles.rowPressed]}
                   onPress={() => {
-                    setCode(l.code);
-                    setDirIdx(0);
+                    manualDirRef.current = false;
+                    autoPickedRef.current = false;
+                    setDirectionsData([]);
+                    setUpdatedAt(null);
                     setFocusedBusKey(null);
+                    setDirIdx(0);
+                    setCode(l.code);
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`${l.code} hattı, ${dest}. Canlı takip`}
+                  accessibilityLabel={`${l.code} hattı, ${dest}.${
+                    serves ? ' Bulunduğun duraktan geçiyor.' : ''
+                  } Canlı varış süresi`}
                 >
                   <View style={[styles.badge, { backgroundColor: lineColor }]}>
                     <Text style={[styles.badgeText, { color: getLineInk(lineColor) }]}>
@@ -258,8 +480,13 @@ export default function LiveScreen() {
                     <Text style={styles.lineTitle} numberOfLines={1}>
                       {dest}
                     </Text>
-                    <Text style={styles.lineSub}>
-                      {l.directions?.length || 1} yön · Canlı takip
+                    <Text
+                      style={[styles.lineSub, serves && styles.lineSubServes]}
+                      numberOfLines={1}
+                    >
+                      {serves
+                        ? 'Durağından geçiyor · Canlı ETA'
+                        : `${l.directions?.length || 1} yön · Canlı ETA`}
                     </Text>
                   </View>
                   <View style={styles.chevCircle}>
@@ -277,16 +504,16 @@ export default function LiveScreen() {
   const mapStatusText =
     loading && updatedAt == null
       ? 'Araçlar aranıyor…'
-      : buses.length > 0
-        ? `${buses.length} araç canlı`
+      : mapBuses.length > 0
+        ? `${mapBuses.length} araç canlı`
         : updatedAt
           ? 'Canlı araç yok'
           : 'Bağlanıyor…';
-  const mapDotColor = buses.length > 0 ? LIVE_GREEN : offline || error ? '#FBBF24' : colors.dim;
+  const mapDotColor = mapBuses.length > 0 ? LIVE_GREEN : offline || error ? '#FBBF24' : colors.dim;
 
   const focusBus = (bus, key) => {
-    const lat = Number(bus.lat);
-    const lng = Number(bus.lng);
+    const lat = coord(bus.lat);
+    const lng = coord(bus.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     setFocusedBusKey(key);
     mapRef.current?.animateToRegion(
@@ -327,6 +554,133 @@ export default function LiveScreen() {
         </View>
       ) : null}
 
+      {!liveLocation ? (
+        <View style={styles.locationCard}>
+          <View style={styles.contextRow}>
+            <View style={[styles.contextIcon, styles.contextIconWait]}>
+              <Crosshair size={19} color="#93C5FD" />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.contextEyebrow}>DURAĞINA KAÇ DAKİKADA?</Text>
+              <Text style={styles.contextTitle}>Konumunu kullan</Text>
+              <Text style={styles.contextSub}>
+                {line.code} hattının bulunduğun durağa kaç dakikada geleceğini görmek için
+                konumunu aç.
+              </Text>
+            </View>
+          </View>
+          <Pressable
+            onPress={() => requestLocation()}
+            style={({ pressed }) => [styles.contextBtn, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Konumumu kullan"
+          >
+            <Crosshair size={15} color={colors.bg} />
+            <Text style={styles.contextBtnText}>Konumumu Kullan</Text>
+          </Pressable>
+        </View>
+      ) : activeInfo && activeStop ? (
+        <View style={styles.heroCard}>
+          <View style={styles.heroTop}>
+            <View style={[styles.badgeLg, { backgroundColor: color }]}>
+              <Text style={[styles.badgeLgText, { color: inkColor }]}>{line.code}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.heroDest} numberOfLines={1}>
+                {destOf(activeInfo.dirData?.headSign) || dirDest}
+              </Text>
+              <Text style={styles.heroStop} numberOfLines={1}>
+                {activeStop.name}
+                {activeInfo.distance != null ? ` · ${fmtDist(activeInfo.distance)}` : ''}
+              </Text>
+            </View>
+            <View style={styles.heroEtaBox}>
+              {nextBus ? (
+                <>
+                  <Text style={styles.heroEtaNum}>{nextBus.eta}</Text>
+                  <Text style={styles.heroEtaUnit}>dk</Text>
+                </>
+              ) : loading && !updatedAt ? (
+                <ActivityIndicator size="small" color={colors.muted} />
+              ) : (
+                <Text style={styles.heroEtaNone}>—</Text>
+              )}
+            </View>
+          </View>
+
+          {!activeInfo.matchedUser && userStop ? (
+            <Text style={styles.heroNotice}>
+              {line.code} {userStop.stop.name} durağından geçmiyor; en yakın {line.code} durağı
+              gösteriliyor.
+            </Text>
+          ) : null}
+
+          <Text style={styles.heroMeta} numberOfLines={2}>
+            {nextBus
+              ? `${nextBus.stopsLeft} durak ötede${nextBus.plate ? ` · ${nextBus.plate}` : ''}${
+                  secondBus ? ` · Sonraki ${secondBus.eta} dk` : ''
+                }`
+              : loading
+                ? 'Durağa varış süresi hesaplanıyor…'
+                : updatedAt
+                  ? 'Bu durağa yaklaşan canlı araç görünmüyor.'
+                  : 'Bağlanıyor…'}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.heroCard}>
+          <View style={styles.heroTop}>
+            <View style={[styles.badgeLg, { backgroundColor: color }]}>
+              <Text style={[styles.badgeLgText, { color: inkColor }]}>{line.code}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.heroDest} numberOfLines={1}>
+                {dirDest}
+              </Text>
+              <Text style={styles.heroStop} numberOfLines={1}>
+                {error ? 'Canlı veriye ulaşılamadı' : 'Durağa varış hesaplanıyor…'}
+              </Text>
+            </View>
+            {loading ? <ActivityIndicator size="small" color={colors.muted} /> : null}
+          </View>
+        </View>
+      )}
+
+      {line.directions?.length > 1 && (
+        <View style={styles.dirRow} accessibilityRole="tablist">
+          {line.directions.map((d, idx) => {
+            const active = dirIdx === idx;
+            const dest = destOf(d.headSign) || `Yön ${idx + 1}`;
+            return (
+              <Pressable
+                key={`dir_${idx}`}
+                style={({ pressed }) => [
+                  styles.dirBtn,
+                  active && styles.dirBtnActive,
+                  pressed && styles.pressed
+                ]}
+                onPress={() => {
+                  manualDirRef.current = true;
+                  setFocusedBusKey(null);
+                  setDirIdx(idx);
+                }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`Yön: ${dest}`}
+              >
+                <ArrowLeftRight size={14} color={active ? colors.text : colors.muted} />
+                <Text
+                  style={[styles.dirText, active && styles.dirTextActive]}
+                  numberOfLines={1}
+                >
+                  {dest}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
       <View style={styles.mapWrap}>
         <MapView
           ref={mapRef}
@@ -364,9 +718,9 @@ export default function LiveScreen() {
               />
             </>
           )}
-          {buses.map((bus, idx) => {
-            const lat = Number(bus.lat);
-            const lng = Number(bus.lng);
+          {mapBuses.map((bus, idx) => {
+            const lat = coord(bus.lat);
+            const lng = coord(bus.lng);
             if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
             return (
               <Marker
@@ -419,40 +773,6 @@ export default function LiveScreen() {
         </Pressable>
       </View>
 
-      {line.directions?.length > 1 && (
-        <View style={styles.dirRow} accessibilityRole="tablist">
-          {line.directions.map((d, idx) => {
-            const active = dirIdx === idx;
-            const dest = destOf(d.headSign) || `Yön ${idx + 1}`;
-            return (
-              <Pressable
-                key={`dir_${idx}`}
-                style={({ pressed }) => [
-                  styles.dirBtn,
-                  active && styles.dirBtnActive,
-                  pressed && styles.pressed
-                ]}
-                onPress={() => {
-                  setFocusedBusKey(null);
-                  setDirIdx(idx);
-                }}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Yön: ${dest}`}
-              >
-                <ArrowLeftRight size={14} color={active ? colors.text : colors.muted} />
-                <Text
-                  style={[styles.dirText, active && styles.dirTextActive]}
-                  numberOfLines={1}
-                >
-                  {dest}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-
       <View style={styles.statusRow}>
         <View style={[styles.statusDot, { backgroundColor: offline ? '#FBBF24' : LIVE_GREEN }]} />
         <Text style={styles.statusLabel}>{offline ? 'Çevrimdışı' : 'Canlı'}</Text>
@@ -460,15 +780,15 @@ export default function LiveScreen() {
           {updatedAt
             ? `Son güncelleme ${fmtTime(updatedAt)}`
             : loading
-              ? 'Araçlar getiriliyor…'
+              ? 'Veriler getiriliyor…'
               : 'Bağlanıyor…'}
         </Text>
         <Pressable
           style={({ pressed }) => [styles.refreshBtn, pressed && styles.refreshBtnPressed]}
-          onPress={() => loadBuses()}
+          onPress={() => loadArrivals()}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel="Canlı araçları yenile"
+          accessibilityLabel="Canlı varış sürelerini yenile"
         >
           {loading ? (
             <ActivityIndicator size="small" color={colors.muted} />
@@ -478,7 +798,9 @@ export default function LiveScreen() {
         </Pressable>
       </View>
 
-      {error && buses.length > 0 ? <Text style={styles.inlineError}>{error}</Text> : null}
+      {error && directionsData.length > 0 ? (
+        <Text style={styles.inlineError}>{error}</Text>
+      ) : null}
 
       <ScrollView
         style={{ flex: 1 }}
@@ -486,48 +808,29 @@ export default function LiveScreen() {
         contentContainerStyle={[styles.busList, { paddingBottom: insets.bottom + 24 }]}
         refreshControl={
           <RefreshControl
-            refreshing={loading && buses.length > 0 && updatedAt != null}
-            onRefresh={() => loadBuses()}
+            refreshing={loading && directionsData.length > 0 && updatedAt != null}
+            onRefresh={() => loadArrivals()}
             tintColor={colors.muted}
             colors={[colors.muted]}
           />
         }
       >
-        {loading && buses.length === 0 ? (
-          <SkeletonList count={3} />
-        ) : error && buses.length === 0 ? (
-          <ErrorState message={error} onRetry={() => loadBuses()} />
-        ) : buses.length === 0 ? (
-          updatedAt ? (
-            <NoBusState
-              title="Şu an otobüs yok"
-              description="Bu yönde şu an canlı araç görünmüyor. Sefer saatleri dışında olabilir; biraz sonra tekrar dene."
-              primaryLabel="Tekrar Dene"
-              onPrimary={() => loadBuses()}
-              secondaryLabel="Hat Değiştir"
-              secondaryIcon={Bus}
-              onSecondary={() => setCode(null)}
-            />
-          ) : (
-            <SkeletonList count={3} />
-          )
-        ) : (
+        {loading && directionsData.length === 0 ? (
+          <SkeletonList count={2} />
+        ) : error && directionsData.length === 0 ? (
+          <ErrorState message={error} onRetry={() => loadArrivals()} />
+        ) : upcoming.length > 0 ? (
           <>
             <View style={styles.listHead}>
-              <Text style={styles.sectionTitle}>ARAÇLAR</Text>
+              <Text style={styles.sectionTitle}>YAKLAŞAN ARAÇLAR</Text>
               <View style={styles.countPill}>
-                <Text style={styles.countText}>{buses.length}</Text>
+                <Text style={styles.countText}>{upcoming.length}</Text>
               </View>
             </View>
-            {buses.map((bus, idx) => {
-              const key = `bus_${bus.busId || idx}`;
-              const etaRaw = Number(bus.timeDiff);
-              const eta =
-                bus.timeDiff !== '' && Number.isFinite(etaRaw) ? Math.max(0, Math.round(etaRaw)) : null;
-              const etaLabel = eta == null ? 'Yolda' : eta <= 0 ? '<1 dk' : `${eta} dk`;
-              const plate = bus.plateNumber || 'ETUS aracı';
-              const sub = bus.busLabel || dirDest;
+            {upcoming.map((bus, idx) => {
+              const key = `bus_${bus.busId || bus.plateNumber || idx}`;
               const focused = focusedBusKey === key;
+              const plate = bus.plateNumber || bus.plate || 'ETUS aracı';
               return (
                 <Pressable
                   key={key}
@@ -538,7 +841,7 @@ export default function LiveScreen() {
                   ]}
                   onPress={() => focusBus(bus, key)}
                   accessibilityRole="button"
-                  accessibilityLabel={`${plate}, ${etaLabel}. Haritada odakla`}
+                  accessibilityLabel={`${plate}, ${bus.eta} dakika, ${bus.stopsLeft} durak ötede. Haritada odakla`}
                 >
                   <View style={[styles.busIcon, { backgroundColor: color }]}>
                     <Bus size={17} color={inkColor} />
@@ -547,22 +850,28 @@ export default function LiveScreen() {
                     <Text style={styles.busPlate} numberOfLines={1}>
                       {plate}
                     </Text>
-                    {sub ? (
-                      <Text style={styles.busSub} numberOfLines={1}>
-                        {sub}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View style={[styles.etaChip, eta == null && styles.etaChipMuted]}>
-                    <Text style={[styles.etaText, eta == null && styles.etaTextMuted]}>
-                      {etaLabel}
+                    <Text style={styles.busSub} numberOfLines={1}>
+                      {bus.stopsLeft} durak ötede
                     </Text>
+                  </View>
+                  <View style={styles.etaChip}>
+                    <Text style={styles.etaText}>{bus.eta} dk</Text>
                   </View>
                 </Pressable>
               );
             })}
           </>
-        )}
+        ) : liveLocation && activeInfo?.stop && !error && updatedAt ? (
+          <View style={styles.noBusRow}>
+            <View style={styles.noBusIcon}>
+              <Bus size={18} color={colors.muted} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.noBusTitle}>Yaklaşan canlı araç yok</Text>
+              <Text style={styles.noBusSub}>Liste 5 saniyede bir otomatik güncellenir.</Text>
+            </View>
+          </View>
+        ) : null}
       </ScrollView>
     </View>
   );
@@ -575,6 +884,47 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.085)',
     borderColor: 'rgba(255,255,255,0.14)'
   },
+
+  // Konum / durak bağlamı
+  contextCard: {
+    marginHorizontal: 14,
+    marginBottom: 10,
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: 'rgba(255,255,255,0.035)',
+    gap: 10
+  },
+  contextRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  contextIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  contextIconReady: { backgroundColor: 'rgba(34,197,94,0.14)' },
+  contextIconWait: { backgroundColor: 'rgba(96,165,250,0.12)' },
+  contextEyebrow: {
+    color: colors.muted,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.8
+  },
+  contextTitle: { color: colors.text, fontSize: 16, fontWeight: '800', marginTop: 2 },
+  contextSub: { color: colors.muted, fontSize: 11.5, lineHeight: 16, marginTop: 2 },
+  contextBtn: {
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: colors.text,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7
+  },
+  contextBtnText: { color: colors.bg, fontSize: 12.5, fontWeight: '800' },
 
   // Hat seçimi
   searchWrap: {
@@ -648,6 +998,7 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 13.5, fontWeight: '900' },
   lineTitle: { color: colors.text, fontSize: 14.5, fontWeight: '700' },
   lineSub: { color: colors.muted, fontSize: 11.5, fontWeight: '500', marginTop: 2 },
+  lineSubServes: { color: '#86EFAC', fontWeight: '700' },
   chevCircle: {
     width: 32,
     height: 32,
@@ -712,7 +1063,7 @@ const styles = StyleSheet.create({
   },
   suggestChipText: { color: colors.text, fontSize: 13, fontWeight: '800' },
 
-  // Seçili hat
+  // Seçili hat — ETA odaklı
   changeBtn: {
     minHeight: 40,
     paddingHorizontal: 12,
@@ -725,8 +1076,87 @@ const styles = StyleSheet.create({
   },
   changeBtnText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
   offlineWrap: { paddingHorizontal: 14, paddingBottom: 8 },
+  locationCard: {
+    marginHorizontal: 14,
+    marginBottom: 8,
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: 'rgba(255,255,255,0.035)',
+    gap: 10
+  },
+  heroCard: {
+    marginHorizontal: 14,
+    marginBottom: 8,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.045)'
+  },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  badgeLg: {
+    minWidth: 54,
+    height: 46,
+    paddingHorizontal: 9,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  badgeLgText: { fontSize: 15, fontWeight: '900' },
+  heroDest: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  heroStop: { color: colors.muted, fontSize: 11.5, fontWeight: '600', marginTop: 2 },
+  heroEtaBox: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 2,
+    minWidth: 64,
+    justifyContent: 'flex-end'
+  },
+  heroEtaNum: { color: colors.text, fontSize: 42, fontWeight: '900', letterSpacing: -1.2, lineHeight: 46 },
+  heroEtaUnit: { color: colors.muted, fontSize: 13, fontWeight: '800' },
+  heroEtaNone: { color: colors.muted, fontSize: 32, fontWeight: '800' },
+  heroNotice: {
+    color: '#FCD34D',
+    fontSize: 11.5,
+    fontWeight: '600',
+    lineHeight: 16,
+    marginTop: 9
+  },
+  heroMeta: { color: colors.muted, fontSize: 11.5, fontWeight: '500', marginTop: 6, lineHeight: 16 },
+
+  dirRow: {
+    flexDirection: 'row',
+    gap: 4,
+    marginHorizontal: 14,
+    marginBottom: 8,
+    padding: 4,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle
+  },
+  dirBtn: {
+    flex: 1,
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    borderRadius: 12
+  },
+  dirBtnActive: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)'
+  },
+  dirText: { flexShrink: 1, color: colors.muted, fontSize: 11.5, fontWeight: '700' },
+  dirTextActive: { color: colors.text, fontWeight: '800' },
   mapWrap: {
-    height: 256,
+    height: 200,
     marginHorizontal: 14,
     borderRadius: 20,
     overflow: 'hidden',
@@ -790,34 +1220,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.surface
   },
-  dirRow: {
-    flexDirection: 'row',
-    gap: 4,
-    marginHorizontal: 14,
-    marginTop: 10,
-    padding: 4,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1,
-    borderColor: colors.borderSubtle
-  },
-  dirBtn: {
-    flex: 1,
-    height: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 8,
-    borderRadius: 12
-  },
-  dirBtnActive: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)'
-  },
-  dirText: { flexShrink: 1, color: colors.muted, fontSize: 11.5, fontWeight: '700' },
-  dirTextActive: { color: colors.text, fontWeight: '800' },
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -881,7 +1283,7 @@ const styles = StyleSheet.create({
   busPlate: { color: colors.text, fontSize: 14.5, fontWeight: '800' },
   busSub: { color: colors.muted, fontSize: 11.5, fontWeight: '500', marginTop: 2 },
   etaChip: {
-    minWidth: 56,
+    minWidth: 58,
     height: 34,
     paddingHorizontal: 9,
     borderRadius: 12,
@@ -891,7 +1293,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)'
   },
-  etaChipMuted: { backgroundColor: 'rgba(255,255,255,0.03)', borderColor: colors.borderSubtle },
   etaText: { color: colors.text, fontSize: 12.5, fontWeight: '800' },
-  etaTextMuted: { color: colors.muted, fontSize: 11.5, fontWeight: '700' }
+  noBusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: 'rgba(255,255,255,0.02)'
+  },
+  noBusIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  noBusTitle: { color: colors.text, fontSize: 13.5, fontWeight: '700' },
+  noBusSub: { color: colors.muted, fontSize: 11.5, marginTop: 2 }
 });
