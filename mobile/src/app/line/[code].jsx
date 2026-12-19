@@ -11,12 +11,15 @@ import {
   View
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import MapView, { Circle, Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline } from 'react-native-maps';
+import Svg, { Path } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ArrowUp,
   Bookmark,
   Bus,
+  Check,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -29,7 +32,7 @@ import { etusLines, allStopsDB } from '../../data/db';
 import HeadingCone from '../../components/HeadingCone';
 import { getLineColor, getLineInk } from '../../lib/lineColors';
 import { arrivalTimesForStop, haversineMeters, mergeOfficialEta } from '../../lib/liveEta';
-import { mapProvider, mapCustomStyle } from '../../lib/mapStyle';
+import { mapProvider, mapCustomStyle, mapType } from '../../lib/mapStyle';
 import { getLineBuses, getNearestBus } from '../../services/kentkart';
 import { useApp } from '../../state/AppContext';
 
@@ -98,6 +101,74 @@ const formatHeadSign = (headSign) =>
     .map((part) => part.trim())
     .filter(Boolean)
     .join(' → ');
+
+// Web haritasındaki rota okları, çizgi etiketi ve durak rozetleri için geometri yardımcıları.
+const getBearing = (lat1, lon1, lat2, lon2) => {
+  if (lat1 === undefined || lon1 === undefined || lat2 === undefined || lon2 === undefined) {
+    return 0;
+  }
+  const dLat1 = (lat1 * Math.PI) / 180;
+  const dLat2 = (lat2 * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const y = Math.sin(dLon) * Math.cos(dLat2);
+  const x =
+    Math.cos(dLat1) * Math.sin(dLat2) - Math.sin(dLat1) * Math.cos(dLat2) * Math.cos(dLon);
+  return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+};
+
+const buildDirectionArrows = (path, { maxArrows = 18, minSpacingM = 220 } = {}) => {
+  if (!Array.isArray(path) || path.length < 2) return [];
+  const cumulative = [0];
+  for (let i = 1; i < path.length; i += 1) {
+    const [lat1, lon1] = path[i - 1];
+    const [lat2, lon2] = path[i];
+    if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return [];
+    cumulative.push(cumulative[i - 1] + haversineMeters(lat1, lon1, lat2, lon2));
+  }
+  const total = cumulative[cumulative.length - 1];
+  if (total < 40) return [];
+  const count = Math.min(maxArrows, Math.max(1, Math.floor(total / minSpacingM)));
+  const spacing = total / (count + 1);
+  const arrows = [];
+  for (let i = 1; i <= count; i += 1) {
+    const target = spacing * i;
+    let segment = 1;
+    while (segment < cumulative.length && cumulative[segment] < target) segment += 1;
+    if (segment >= path.length) break;
+    const segmentLength = Math.max(1, cumulative[segment] - cumulative[segment - 1]);
+    const t = (target - cumulative[segment - 1]) / segmentLength;
+    const [lat1, lon1] = path[segment - 1];
+    const [lat2, lon2] = path[segment];
+    arrows.push({
+      lat: lat1 + (lat2 - lat1) * t,
+      lon: lon1 + (lon2 - lon1) * t,
+      bearing: getBearing(lat1, lon1, lat2, lon2)
+    });
+  }
+  return arrows;
+};
+
+const pointAlongPath = (path, fraction) => {
+  if (!Array.isArray(path) || path.length < 2) return null;
+  const cumulative = [0];
+  for (let i = 1; i < path.length; i += 1) {
+    const [lat1, lon1] = path[i - 1];
+    const [lat2, lon2] = path[i];
+    if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
+    cumulative.push(cumulative[i - 1] + haversineMeters(lat1, lon1, lat2, lon2));
+  }
+  const total = cumulative[cumulative.length - 1];
+  if (total < 1) return null;
+  const target = total * fraction;
+  let segment = 1;
+  while (segment < cumulative.length && cumulative[segment] < target) segment += 1;
+  if (segment >= path.length) segment = path.length - 1;
+  const segmentLength = Math.max(1, cumulative[segment] - cumulative[segment - 1]);
+  const t = (target - cumulative[segment - 1]) / segmentLength;
+  const [lat1, lon1] = path[segment - 1];
+  const [lat2, lon2] = path[segment];
+  return { lat: lat1 + (lat2 - lat1) * t, lon: lon1 + (lon2 - lon1) * t };
+};
 
 const readSavedLines = async () => {
   try {
@@ -214,6 +285,11 @@ export default function LineDetailScreen() {
     () => (dir?.path || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
     [dir]
   );
+  const routeArrows = useMemo(
+    () => buildDirectionArrows(dir?.path || [], { maxArrows: 18 }),
+    [dir]
+  );
+  const routeLabelPoint = useMemo(() => pointAlongPath(dir?.path || [], 0.5), [dir]);
 
   const stops = useMemo(
     () =>
@@ -446,6 +522,7 @@ export default function LineDetailScreen() {
           }}
           provider={mapProvider}
           customMapStyle={mapCustomStyle}
+          mapType={mapType}
           userInterfaceStyle="dark"
           showsCompass={false}
           showsMyLocationButton={false}
@@ -471,6 +548,38 @@ export default function LineDetailScreen() {
               />
             </>
           )}
+          {routeArrows.map((arrow, idx) => (
+            <Marker
+              key={`dir_arrow_${dirIdx}_${idx}`}
+              coordinate={{ latitude: arrow.lat, longitude: arrow.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View style={{ transform: [{ rotate: `${arrow.bearing}deg` }] }}>
+                <Svg width={16} height={16} viewBox="0 0 24 24">
+                  <Path
+                    d="M12 3l7 10h-4v8h-6v-8H5z"
+                    fill={color}
+                    stroke="#FFFFFF"
+                    strokeWidth={2.2}
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              </View>
+            </Marker>
+          ))}
+          {routeLabelPoint && (
+            <Marker
+              key={`line_label_${dirIdx}_${line.code}`}
+              coordinate={{ latitude: routeLabelPoint.lat, longitude: routeLabelPoint.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View style={[styles.mapLineLabel, { borderColor: color }]}>
+                <Text style={styles.mapLineLabelText}>{line.code}</Text>
+              </View>
+            </Marker>
+          )}
           {stops.map((stop, idx) => {
             const isEndpoint = idx === 0 || idx === stops.length - 1;
             if (isEndpoint) {
@@ -482,9 +591,13 @@ export default function LineDetailScreen() {
                   tracksViewChanges={false}
                 >
                   <View style={styles.mapStopPin}>
-                    <View
-                      style={[styles.mapStopPinDot, { backgroundColor: color, borderColor: BG }]}
-                    />
+                    <View style={[styles.mapStopBadge, { borderColor: color }]}>
+                      {idx === 0 ? (
+                        <Bus size={14} color="#FFFFFF" />
+                      ) : (
+                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                      )}
+                    </View>
                     <View style={styles.mapStopLabelWrap}>
                       <Text style={styles.mapStopLabel} numberOfLines={1}>
                         {stop.name}
@@ -494,15 +607,36 @@ export default function LineDetailScreen() {
                 </Marker>
               );
             }
+            const next = stops[idx + 1];
+            const prev = stops[idx - 1];
+            const bearing = next
+              ? getBearing(
+                  stop.mapPos.latitude,
+                  stop.mapPos.longitude,
+                  next.mapPos.latitude,
+                  next.mapPos.longitude
+                )
+              : prev
+                ? getBearing(
+                    prev.mapPos.latitude,
+                    prev.mapPos.longitude,
+                    stop.mapPos.latitude,
+                    stop.mapPos.longitude
+                  )
+                : 0;
             return (
-              <Circle
-                key={`stop_circle_${dirIdx}_${stop.id}_${idx}`}
-                center={stop.mapPos}
-                radius={12}
-                fillColor={BG}
-                strokeColor={color}
-                strokeWidth={2.5}
-              />
+              <Marker
+                key={`stop_badge_${dirIdx}_${stop.id}_${idx}`}
+                coordinate={stop.mapPos}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
+              >
+                <View style={[styles.mapStopBadgeSmall, { borderColor: color }]}>
+                  <View style={{ transform: [{ rotate: `${bearing}deg` }] }}>
+                    <ArrowUp size={11} color="#FFFFFF" strokeWidth={3} />
+                  </View>
+                </View>
+              </Marker>
             );
           })}
           {mapBuses.map((bus, idx) => (
@@ -875,11 +1009,39 @@ const styles = StyleSheet.create({
   },
   map: { flex: 1 },
   mapStopPin: { alignItems: 'center', justifyContent: 'center' },
-  mapStopPinDot: {
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-    borderWidth: 2
+  mapStopBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#1E2530',
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  mapStopBadgeSmall: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#0F1626',
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  mapLineLabel: {
+    minWidth: 36,
+    height: 22,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  mapLineLabelText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.2
   },
   mapStopLabelWrap: {
     marginTop: 4,
