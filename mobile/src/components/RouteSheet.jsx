@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,13 +9,14 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  X,
   Bookmark,
   Navigation,
   ChevronDown,
   ChevronUp,
   Bus,
   Footprints,
+  Clock,
+  List,
   Search,
   MapPin
 } from 'lucide-react-native';
@@ -23,7 +25,10 @@ import { useApp } from '../state/AppContext';
 import { NoBusState } from './StateViews';
 import { calculateFare } from '../data/fares';
 import { fmtDuration, fmtWalkKm, walkDistanceKm, walkMinutes } from '../lib/routeDisplay';
-import { colors, radius } from '../theme';
+import { colors } from '../theme';
+
+const ACCENT = '#FF6B6B';
+const DARK = '#0D0F12';
 
 const isWalkOnly = (route) =>
   Boolean(
@@ -32,39 +37,139 @@ const isWalkOnly = (route) =>
 
 const fmtTL = (amount) => `${Number(amount).toFixed(2).replace('.', ',')} ₺`;
 
+const FILTERS = [
+  { key: 'onerilen', label: 'Önerilen' },
+  { key: 'aktarmasiz', label: 'Aktarmasız' },
+  { key: 'azyurume', label: 'Az yürüme' }
+];
+
+const decorate = (route, idx) => {
+  const walkOnly = isWalkOnly(route);
+  const transfer = Boolean(route.isTransfer);
+  const legs = route.legs || [];
+  const l1 = transfer
+    ? route.line1 || legs[0]?.line || 'Hat'
+    : route.name || route.lineCode || legs[0]?.line || 'Hat';
+  const l2 = transfer ? route.line2 || legs[1]?.line || 'Hat' : null;
+  const c1 = route.color || '#3B82F6';
+  const c2 = route.color2 || '#F59E0B';
+  const leg2Min = Number(legs[1]?.minutes) || 0;
+  const transferWaitMin = transfer ? Math.round(Number(route.transferWaitMins) || 0) : 0;
+  const leg1Min =
+    Math.round(Number(legs[0]?.minutes) || 0) ||
+    Math.max(0, Math.round(Number(route.busTimeMins) || 0) - transferWaitMin - leg2Min);
+  const startWalkKm = walkDistanceKm(route, 'start');
+  const endWalkKm = walkDistanceKm(route, 'end');
+  const startWalkMin = walkMinutes(route, 'start');
+  const endWalkMin = walkMinutes(route, 'end');
+  const totalWalkMin = startWalkMin + endWalkMin;
+  const transferWalkKm =
+    Number(route.transferWalkDistance) > 0 ? Number(route.transferWalkDistance) : 0;
+
+  return {
+    route,
+    idx,
+    walkOnly,
+    transfer,
+    legs,
+    l1,
+    l2,
+    c1,
+    c2,
+    leg1Min,
+    leg2Min,
+    transferWaitMin,
+    startWalkKm,
+    endWalkKm,
+    startWalkMin,
+    endWalkMin,
+    totalWalkMin,
+    transferWalkKm,
+    fare: calculateFare('tam', transfer),
+    studentFare: calculateFare('ogrenci', transfer)
+  };
+};
+
+const orderByFilter = (items, key) => {
+  if (key === 'aktarmasiz') {
+    return items.filter((item) => !item.walkOnly && !item.transfer);
+  }
+  if (key === 'azyurume') {
+    return [...items].sort(
+      (a, b) => a.totalWalkMin - b.totalWalkMin || a.route.totalTime - b.route.totalTime
+    );
+  }
+  return items;
+};
+
 export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDestination }) {
   const router = useRouter();
-  const { routes, noRoutes, selectedIdx, setSelectedIdx, toLocation, clearRoute, saveDestination } =
-    useApp();
+  const {
+    routes,
+    noRoutes,
+    loadingRoute,
+    selectedIdx,
+    setSelectedIdx,
+    toLocation,
+    saveDestination
+  } = useApp();
+  const [filter, setFilter] = useState('onerilen');
+  const [showAll, setShowAll] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
 
-  if (!routes?.length && !noRoutes) return null;
+  useEffect(() => {
+    setFilter('onerilen');
+    setShowAll(false);
+    setStepsOpen(false);
+  }, [routes]);
 
-  if (!routes?.length) {
+  const hasRoutes = Boolean(routes?.length);
+  const isLoading = loadingRoute && !hasRoutes && !noRoutes;
+  if (!hasRoutes && !noRoutes && !isLoading) return null;
+
+  const openOrigin = () => onChangeOrigin?.();
+  const openDestination = () => onChangeDestination?.();
+
+  if (isLoading) {
     return (
       <View style={[styles.sheet, { paddingBottom: bottomInset + 12 }]}>
+        <Grabber />
+        <View style={styles.header}>
+          <Text style={styles.title}>Rotalar</Text>
+          <Text style={styles.count}>Aranıyor…</Text>
+        </View>
+        <View style={styles.filters}>
+          {FILTERS.map((item) => (
+            <View key={item.key} style={[styles.filterChip, styles.filterDisabled]}>
+              <Text style={styles.filterText}>{item.label}</Text>
+            </View>
+          ))}
+        </View>
+        <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
+          <RouteSkeleton />
+        </ScrollView>
+      </View>
+    );
+  }
+
+  if (!hasRoutes) {
+    return (
+      <View style={[styles.sheet, { paddingBottom: bottomInset + 12 }]}>
+        <Grabber />
         <View style={styles.header}>
           <Text style={styles.title}>Rotalar</Text>
           <Text style={styles.count}>Sonuç yok</Text>
-          <View style={{ flex: 1 }} />
-          <Pressable onPress={clearRoute} hitSlop={8} style={styles.iconBtn}>
-            <X size={18} color={colors.muted} />
-          </Pressable>
         </View>
-        <ScrollView
-          style={styles.list}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-        >
+        <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
           <NoBusState
             title="Otobüs yok"
             description="Bu güzergâhta uygun bir otobüs seferi bulunamadı. Başlangıç veya varış noktasını değiştirip tekrar dene."
             primaryLabel="Başlangıcı Değiştir"
             primaryIcon={Search}
-            onPrimary={onChangeOrigin}
+            onPrimary={openOrigin}
             secondaryLabel="Hedefi Değiştir"
             secondaryIcon={MapPin}
-            onSecondary={onChangeDestination}
+            onSecondary={openDestination}
           />
         </ScrollView>
       </View>
@@ -100,18 +205,63 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
     goWalk({ ...end, name: toLocation?.name || end?.name || 'Hedef' }, { mode: 'walk' });
   };
 
+  const all = routes.map(decorate);
+  const fastestIdx = routes.reduce((best, route, idx) => {
+    if (best == null || route.totalTime < routes[best].totalTime) return idx;
+    return best;
+  }, null);
+  const fastestBus = all
+    .filter((item) => !item.walkOnly)
+    .reduce((min, item) => Math.min(min, Number(item.route.totalTime) || Infinity), Infinity);
+
+  const filtered = orderByFilter(all, filter);
+  const selectedItem = filtered.find((item) => item.idx === selectedIdx) || filtered[0] || null;
+  const ordered = selectedItem
+    ? [selectedItem, ...filtered.filter((item) => item.idx !== selectedItem.idx)]
+    : [];
+  const shown = showAll ? ordered : ordered.slice(0, 3);
+  const remaining = ordered.length - shown.length;
+
+  const applyFilter = (key) => {
+    setFilter(key);
+    setShowAll(false);
+    setStepsOpen(false);
+    const next = orderByFilter(all, key);
+    if (next.length) setSelectedIdx(next[0].idx);
+  };
+
+  const selectRoute = (idx) => {
+    setSelectedIdx(idx);
+    setStepsOpen(false);
+  };
+
   return (
     <View style={[styles.sheet, { paddingBottom: bottomInset + 12 }]}>
+      <Grabber />
       <View style={styles.header}>
         <Text style={styles.title}>Rotalar</Text>
         <Text style={styles.count}>{routes.length} seçenek</Text>
         <View style={{ flex: 1 }} />
-        <Pressable onPress={saveDestination} hitSlop={8} style={styles.iconBtn}>
-          <Bookmark size={16} color={colors.muted} />
+        <Pressable onPress={saveDestination} hitSlop={8} style={styles.headerIcon}>
+          <Bookmark size={18} color={colors.text} />
         </Pressable>
-        <Pressable onPress={clearRoute} hitSlop={8} style={styles.iconBtn}>
-          <X size={18} color={colors.muted} />
-        </Pressable>
+      </View>
+
+      <View style={styles.filters}>
+        {FILTERS.map((item) => {
+          const active = filter === item.key;
+          return (
+            <Pressable
+              key={item.key}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => applyFilter(item.key)}
+            >
+              <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <ScrollView
@@ -119,225 +269,267 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
       >
-        {routes.map((route, idx) => {
-          const selected = idx === selectedIdx;
-          const walkOnly = isWalkOnly(route);
-          const transfer = Boolean(route.isTransfer);
-          const l1 = transfer
-            ? route.line1 || route.legs?.[0]?.line || 'Hat'
-            : route.name || route.lineCode || route.legs?.[0]?.line || 'Hat';
-          const l2 = transfer ? route.line2 || route.legs?.[1]?.line || 'Hat' : null;
-          const c1 = route.color || '#3B82F6';
-          const c2 = route.color2 || '#F59E0B';
-          const legs = route.legs || [];
+        {!ordered.length ? (
+          <View style={styles.filterEmpty}>
+            <Text style={styles.filterEmptyTitle}>Bu filtreye uygun rota yok</Text>
+            <Pressable style={styles.filterReset} onPress={() => applyFilter('onerilen')}>
+              <Text style={styles.filterResetText}>Tüm rotaları göster</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
-          const startWalkKm = walkDistanceKm(route, 'start');
-          const endWalkKm = walkDistanceKm(route, 'end');
-          const startWalkMin = walkMinutes(route, 'start');
-          const endWalkMin = walkMinutes(route, 'end');
-          const transferWalkKm =
-            Number(route.transferWalkDistance) > 0 ? Number(route.transferWalkDistance) : 0;
-          const transferWaitMin = transfer ? Math.round(Number(route.transferWaitMins) || 0) : 0;
-          const totalWalkMin = startWalkMin + endWalkMin;
-          const fare = calculateFare('tam', transfer);
-          const studentFare = calculateFare('ogrenci', transfer);
+        {shown.map((item) => {
+          const {
+            route,
+            idx,
+            walkOnly,
+            transfer,
+            l1,
+            l2,
+            leg1Min,
+            leg2Min,
+            transferWaitMin,
+            startWalkKm,
+            endWalkKm,
+            startWalkMin,
+            endWalkMin,
+            totalWalkMin,
+            transferWalkKm,
+            fare,
+            studentFare
+          } = item;
+          const selected = idx === selectedIdx;
+          const isFastest = idx === fastestIdx;
+
+          if (!selected) {
+            return (
+              <Pressable key={`route_${idx}`} style={styles.card} onPress={() => selectRoute(idx)}>
+                <View style={styles.compactTop}>
+                  {walkOnly ? (
+                    <View style={styles.badgeSmall}>
+                      <Footprints size={14} color={colors.text} />
+                    </View>
+                  ) : (
+                    <View style={styles.badgeRow}>
+                      <View style={styles.badgeSmall}>
+                        <Text style={styles.badgeSmallText}>{l1}</Text>
+                      </View>
+                      {l2 ? (
+                        <>
+                          <Text style={styles.badgeArrowSmall}>›</Text>
+                          <View style={styles.badgeSmall}>
+                            <Text style={styles.badgeSmallText}>{l2}</Text>
+                          </View>
+                        </>
+                      ) : null}
+                    </View>
+                  )}
+                  <Text style={styles.compactDuration}>{fmtDuration(route.totalTime)}</Text>
+                  <View style={{ flex: 1 }} />
+                  <Text style={[styles.price, walkOnly && styles.freeText]}>
+                    {walkOnly ? 'Ücretsiz' : fmtTL(fare)}
+                  </Text>
+                </View>
+                <Text style={styles.compactMeta} numberOfLines={1}>
+                  {walkOnly
+                    ? `Yürüyerek · ${fmtDuration(route.totalTime)}`
+                    : `${transfer ? '1 aktarma' : 'Aktarmasız'} · ${totalWalkMin} dk yürüme${
+                        transfer ? ` · ${transferWaitMin} dk bekleme` : ''
+                      }`}
+                </Text>
+              </Pressable>
+            );
+          }
+
+          const walkFaster =
+            walkOnly && Number.isFinite(fastestBus)
+              ? Math.round(fastestBus - Number(route.totalTime || 0))
+              : 0;
 
           return (
-            <Pressable
-              key={`route_${idx}`}
-              style={[styles.card, selected && styles.cardSelected]}
-              onPress={() => {
-                setSelectedIdx(idx);
-                setStepsOpen(false);
-              }}
-            >
-              <View style={styles.cardTop}>
+            <Pressable key={`route_${idx}`} style={[styles.card, styles.cardSelected]}>
+              <View style={styles.selectedTop}>
                 {walkOnly ? (
-                  <View style={[styles.walkIcon, selected && styles.walkIconActive]}>
-                    <Footprints size={14} color={selected ? colors.bg : colors.text} />
+                  <View style={styles.badgeBig}>
+                    <Footprints size={18} color={DARK} />
                   </View>
                 ) : (
-                  <View style={styles.badges}>
-                    <View style={[styles.badge, { backgroundColor: c1 }]}>
-                      <Text style={styles.badgeText}>{l1}</Text>
+                  <View style={styles.badgeRow}>
+                    <View style={styles.badgeBig}>
+                      <Text style={styles.badgeBigText}>{l1}</Text>
                     </View>
-                    {l2 && (
+                    {l2 ? (
                       <>
-                        <Text style={styles.arrow}>→</Text>
-                        <View style={[styles.badge, { backgroundColor: c2 }]}>
-                          <Text style={styles.badgeText}>{l2}</Text>
+                        <Text style={styles.badgeArrow}>›</Text>
+                        <View style={styles.badgeBig}>
+                          <Text style={styles.badgeBigText}>{l2}</Text>
                         </View>
                       </>
-                    )}
+                    ) : null}
                   </View>
                 )}
-                <Text style={styles.duration}>{fmtDuration(route.totalTime)}</Text>
-                {idx === 0 && <Text style={styles.fastest}>En hızlı</Text>}
+                <Text style={styles.selectedDuration}>{fmtDuration(route.totalTime)}</Text>
+                {isFastest ? <Text style={styles.fastest}>En hızlı</Text> : null}
                 <View style={{ flex: 1 }} />
-                <Text style={styles.fareTop}>{walkOnly ? 'Ücretsiz' : fmtTL(fare)}</Text>
+                <Text style={[styles.price, styles.selectedPrice, walkOnly && styles.freeText]}>
+                  {walkOnly ? 'Ücretsiz' : fmtTL(fare)}
+                </Text>
               </View>
 
-              <Text style={styles.routePath} numberOfLines={1}>
-                {walkOnly
-                  ? `${toLocation?.name || 'Hedefe'} yürüyerek · ${fmtWalkKm(route.walkDistanceStart || 0) || '—'}`
-                  : `${route.startStop?.name || 'Biniş'} → ${
-                      transfer ? `${route.transferStop?.name || 'Aktarma'} → ` : ''
-                    }${route.endStop?.name || 'İniş'}`}
-              </Text>
-              <Text style={styles.meta} numberOfLines={1}>
-                {walkOnly
-                  ? 'Otobüs beklemeden doğrudan yürüyüş'
-                  : `${transfer ? 'Aktarmalı' : 'Aktarmasız'} · ${totalWalkMin} dk yürüme${
-                      transfer ? ` · ${transferWaitMin} dk aktarma` : ''
-                    }`}
-              </Text>
-
-              {selected && walkOnly && (
-                <View style={styles.detail}>
-                  <Text style={styles.note}>
-                    {toLocation?.name || 'Hedef'} noktasına yürüyerek gidebilirsin; otobüs beklemezsin.
-                  </Text>
-                  <View style={styles.actions}>
-                    <Pressable style={styles.goBtn} onPress={() => startWalkOnly(route)}>
-                      <Navigation size={15} color={colors.bg} />
-                      <Text style={styles.goBtnText}>Yürümeye Başla</Text>
-                    </Pressable>
+              {walkOnly ? (
+                <View style={styles.walkStrip}>
+                  <Footprints size={16} color={colors.text} />
+                  <Text style={styles.walkStripText}>Yürüyerek · {fmtDuration(route.totalTime)}</Text>
+                </View>
+              ) : (
+                <View style={styles.stripRow}>
+                  {startWalkMin > 0 ? (
+                    <View style={styles.stripSide}>
+                      <Footprints size={15} color={colors.muted} />
+                      <Text style={styles.stripSideText}>{startWalkMin}</Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.stripBar}>
+                    <Text style={styles.stripBarText} numberOfLines={1}>
+                      {l1} · {leg1Min} dk
+                    </Text>
                   </View>
+                  {transfer ? (
+                    <>
+                      <View style={styles.stripSide}>
+                        <Clock size={15} color={colors.muted} />
+                        <Text style={styles.stripSideText}>{transferWaitMin}</Text>
+                      </View>
+                      <View style={styles.stripBar}>
+                        <Text style={styles.stripBarText} numberOfLines={1}>
+                          {l2} · {leg2Min} dk
+                        </Text>
+                      </View>
+                    </>
+                  ) : null}
+                  {endWalkMin > 0 ? (
+                    <View style={styles.stripSide}>
+                      <Footprints size={15} color={colors.muted} />
+                      <Text style={styles.stripSideText}>{endWalkMin}</Text>
+                    </View>
+                  ) : null}
                 </View>
               )}
 
-              {selected && !walkOnly && (
-                <View style={styles.detail}>
-                  <View style={styles.timelineWrap}>
-                    <View style={styles.timelineItem}>
-                      <View style={[styles.dot, { backgroundColor: colors.text }]} />
-                      <Text style={styles.timelineName} numberOfLines={1}>
-                        <Text style={styles.timelineLabel}>Biniş  </Text>
-                        {route.startStop?.name || 'Biniş durağı'}
-                      </Text>
-                      <Text style={styles.timelineSide}>
-                        {startWalkMin > 0 ? `${startWalkMin} dk` : ''}
-                      </Text>
-                    </View>
+              <Text style={styles.selectedSub} numberOfLines={1}>
+                {walkOnly
+                  ? walkFaster > 0
+                    ? `Otobüsten ${walkFaster} dk daha hızlı`
+                    : 'Otobüs beklemeden doğrudan yürüyüş'
+                  : transfer
+                    ? `Aktarma: ${route.transferStop?.name || 'Aktarma durağı'} · ${transferWaitMin} dk bekleme`
+                    : `${route.startStop?.name || 'Biniş'} → ${route.endStop?.name || 'İniş'}`}
+              </Text>
 
-                    <View style={styles.rideRow}>
-                      <View style={[styles.rideLine, { backgroundColor: c1 }]} />
-                      <Bus size={13} color={colors.muted} />
-                      <Text style={styles.rideText} numberOfLines={1}>
-                        {l1}
-                        {legs[0]?.minutes ? ` · ${legs[0].minutes} dk` : ''}
-                        {l2
-                          ? `  →  ${l2}${legs[1]?.minutes ? ` · ${legs[1].minutes} dk` : ''}`
-                          : ''}
-                      </Text>
-                      {transferWaitMin > 0 && (
-                        <Text style={styles.timelineSide}>~{transferWaitMin} dk</Text>
-                      )}
-                    </View>
+              <View style={styles.actions}>
+                {walkOnly ? (
+                  <Pressable style={styles.goBtn} onPress={() => startWalkOnly(route)}>
+                    <Navigation size={17} color={colors.bg} />
+                    <Text style={styles.goBtnText}>Yürümeye Başla</Text>
+                  </Pressable>
+                ) : (
+                  <>
+                    <Pressable style={styles.goBtn} onPress={() => startWalk(route)}>
+                      <Navigation size={17} color={colors.bg} />
+                      <Text style={styles.goBtnText}>Durağa Git</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.stepsCircle, stepsOpen && styles.stepsCircleActive]}
+                      onPress={() => setStepsOpen((v) => !v)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Adımlar"
+                    >
+                      <List size={19} color={stepsOpen ? colors.bg : colors.text} />
+                    </Pressable>
+                  </>
+                )}
+              </View>
 
-                    {transfer && (
-                      <View style={styles.timelineItem}>
-                        <View style={[styles.dot, { backgroundColor: '#F59E0B' }]} />
-                        <Text style={styles.timelineName} numberOfLines={1}>
-                          <Text style={styles.timelineLabel}>Aktarma  </Text>
-                          {route.transferStop?.name || 'Aktarma durağı'}
-                        </Text>
-                        <Text style={styles.timelineSide}>
-                          {transferWalkKm > 0 ? fmtWalkKm(transferWalkKm) : ''}
-                        </Text>
-                      </View>
-                    )}
-
-                    <View style={styles.timelineItem}>
-                      <View style={[styles.dot, { backgroundColor: '#F87171' }]} />
-                      <Text style={styles.timelineName} numberOfLines={1}>
-                        <Text style={styles.timelineLabel}>İniş  </Text>
-                        {route.endStop?.name || 'İniş durağı'}
-                      </Text>
-                      <Text style={styles.timelineSide}>
-                        {endWalkMin > 0 ? `${endWalkMin} dk` : ''}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {stepsOpen && (
-                    <View style={styles.stepsBox}>
-                      {startWalkKm > 0 && (
-                        <StepRow
-                          icon={Footprints}
-                          text={`${route.startStop?.name || 'Durak'} durağına yürü (${startWalkMin} dk · ${fmtWalkKm(startWalkKm)})`}
-                        />
-                      )}
+              {stepsOpen && !walkOnly ? (
+                <View style={styles.stepsBox}>
+                  {startWalkKm > 0 && (
+                    <StepRow
+                      icon={Footprints}
+                      text={`${route.startStop?.name || 'Durak'} durağına yürü (${startWalkMin} dk · ${fmtWalkKm(startWalkKm)})`}
+                    />
+                  )}
+                  <StepRow
+                    icon={Bus}
+                    text={`${l1} hattına bin${
+                      route.legs?.[0]?.headSign ? ` (${route.legs[0].headSign})` : ''
+                    }${
+                      route.legs?.[0]?.stopCount || route.legs?.[0]?.stops?.length
+                        ? ` · ${route.legs[0].stopCount || route.legs[0].stops.length} durak`
+                        : ''
+                    }`}
+                  />
+                  {transfer && (
+                    <>
                       <StepRow
                         icon={Bus}
-                        text={`${l1} hattına bin${
-                          legs[0]?.headSign ? ` (${legs[0].headSign})` : ''
+                        text={`${route.transferStop?.name || 'Aktarma durağı'} durağında in${
+                          transferWalkKm > 0 ? `, ${fmtWalkKm(transferWalkKm)} yürü` : ''
+                        }, ${l2} hattına aktarma yap`}
+                      />
+                      <StepRow
+                        icon={Bus}
+                        text={`${l2} hattına bin${
+                          route.legs?.[1]?.headSign ? ` (${route.legs[1].headSign})` : ''
                         }${
-                          legs[0]?.stopCount || legs[0]?.stops?.length
-                            ? ` · ${legs[0].stopCount || legs[0].stops.length} durak`
+                          route.legs?.[1]?.stopCount || route.legs?.[1]?.stops?.length
+                            ? ` · ${route.legs[1].stopCount || route.legs[1].stops.length} durak`
                             : ''
                         }`}
                       />
-                      {transfer && (
-                        <>
-                          <StepRow
-                            icon={Bus}
-                            text={`${route.transferStop?.name || 'Aktarma durağı'} durağında in${
-                              transferWalkKm > 0 ? `, ${fmtWalkKm(transferWalkKm)} yürü` : ''
-                            }, ${l2} hattına aktarma yap`}
-                          />
-                          <StepRow
-                            icon={Bus}
-                            text={`${l2} hattına bin${
-                              legs[1]?.headSign ? ` (${legs[1].headSign})` : ''
-                            }${
-                              legs[1]?.stopCount || legs[1]?.stops?.length
-                                ? ` · ${legs[1].stopCount || legs[1].stops.length} durak`
-                                : ''
-                            }`}
-                          />
-                        </>
-                      )}
-                      <StepRow
-                        icon={Bus}
-                        text={`${route.endStop?.name || 'İniş durağı'} durağında in`}
-                      />
-                      {endWalkKm > 0 && (
-                        <StepRow
-                          icon={Footprints}
-                          text={`Hedefe yürü (${endWalkMin} dk · ${fmtWalkKm(endWalkKm)})`}
-                        />
-                      )}
-                      <Text style={styles.stepArrive}>Varış: {toLocation?.name || 'Hedef'}</Text>
-                      <Text style={styles.fareNote}>
-                        Ücret: Tam {fmtTL(fare)} · Öğrenci {fmtTL(studentFare)}
-                        {transfer ? ' (aktarmalı)' : ''}
-                      </Text>
-                    </View>
+                    </>
                   )}
-
-                  <View style={styles.actions}>
-                    <Pressable style={styles.goBtn} onPress={() => startWalk(route)}>
-                      <Navigation size={15} color={colors.bg} />
-                      <Text style={styles.goBtnText}>Durağa Git</Text>
-                    </Pressable>
-                    <Pressable style={styles.stepsBtn} onPress={() => setStepsOpen((v) => !v)}>
-                      <Text style={styles.stepsBtnText}>
-                        {stepsOpen ? 'Adımları gizle' : 'Adımlar'}
-                      </Text>
-                      {stepsOpen ? (
-                        <ChevronUp size={15} color={colors.muted} />
-                      ) : (
-                        <ChevronDown size={15} color={colors.muted} />
-                      )}
-                    </Pressable>
-                  </View>
+                  <StepRow
+                    icon={Bus}
+                    text={`${route.endStop?.name || 'İniş durağı'} durağında in`}
+                  />
+                  {endWalkKm > 0 && (
+                    <StepRow
+                      icon={Footprints}
+                      text={`Hedefe yürü (${endWalkMin} dk · ${fmtWalkKm(endWalkKm)})`}
+                    />
+                  )}
+                  <Text style={styles.stepArrive}>Varış: {toLocation?.name || 'Hedef'}</Text>
+                  <Text style={styles.fareNote}>
+                    Ücret: Tam {fmtTL(fare)} · Öğrenci {fmtTL(studentFare)}
+                    {transfer ? ' (aktarmalı)' : ''}
+                  </Text>
                 </View>
-              )}
+              ) : null}
             </Pressable>
           );
         })}
+
+        {remaining > 0 ? (
+          <Pressable style={styles.moreBtn} onPress={() => setShowAll(true)}>
+            <Text style={styles.moreText}>{remaining} rota daha göster</Text>
+            <ChevronDown size={16} color={colors.muted} />
+          </Pressable>
+        ) : null}
+        {showAll && ordered.length > 3 ? (
+          <Pressable style={styles.moreBtn} onPress={() => setShowAll(false)}>
+            <Text style={styles.moreText}>Daha az göster</Text>
+            <ChevronUp size={16} color={colors.muted} />
+          </Pressable>
+        ) : null}
       </ScrollView>
+    </View>
+  );
+}
+
+function Grabber() {
+  return (
+    <View style={styles.grabberBox}>
+      <View style={styles.grabber} />
     </View>
   );
 }
@@ -351,131 +543,237 @@ function StepRow({ icon: Icon, text }) {
   );
 }
 
+function RouteSkeleton() {
+  const pulse = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.45, duration: 650, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true })
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return (
+    <Animated.View style={{ opacity: pulse, gap: 10 }}>
+      <View style={styles.skBigCard}>
+        <View style={styles.skRowTop}>
+          <View style={[styles.skBox, { width: 46, height: 34 }]} />
+          <View style={[styles.skBox, { width: 78, height: 28 }]} />
+          <View style={{ flex: 1 }} />
+          <View style={[styles.skBox, { width: 60, height: 20 }]} />
+        </View>
+        <View style={[styles.skBox, { height: 38, borderRadius: 12 }]} />
+        <View style={[styles.skBox, { height: 12, width: '68%' }]} />
+        <View style={[styles.skBox, { height: 44, borderRadius: 999 }]} />
+      </View>
+      {[0, 1].map((i) => (
+        <View key={`sk_route_${i}`} style={styles.skCompact}>
+          <View style={styles.skRowTop}>
+            <View style={[styles.skBox, { width: 38, height: 28 }]} />
+            <View style={[styles.skBox, { width: 62, height: 22 }]} />
+            <View style={{ flex: 1 }} />
+            <View style={[styles.skBox, { width: 54, height: 18 }]} />
+          </View>
+          <View style={[styles.skBox, { height: 10, width: '56%' }]} />
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
   sheet: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    maxHeight: '54%',
-    backgroundColor: 'rgba(13, 16, 22, 0.98)',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    maxHeight: '64%',
+    backgroundColor: '#101217',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: 1,
-    borderColor: colors.border,
-    paddingTop: 12,
-    paddingHorizontal: 14
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingTop: 8,
+    paddingHorizontal: 16
   },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, marginBottom: 10 },
-  title: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  grabberBox: { alignItems: 'center', paddingBottom: 8 },
+  grabber: { width: 42, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+  title: { color: colors.text, fontSize: 21, fontWeight: '800' },
   count: {
     color: colors.muted,
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '700',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.07)',
     overflow: 'hidden'
   },
-  iconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)'
+    backgroundColor: 'rgba(255,255,255,0.06)'
   },
-  list: { flexShrink: 1 },
-  listContent: { gap: 8, paddingBottom: 4 },
-  card: {
-    padding: 11,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+  filters: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  filterChip: {
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.borderSubtle
-  },
-  cardSelected: { borderColor: 'rgba(255,255,255,0.3)', backgroundColor: 'rgba(255,255,255,0.06)' },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  badges: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  badge: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 7, minWidth: 26, alignItems: 'center' },
-  badgeText: { color: colors.white, fontSize: 11, fontWeight: '800' },
-  arrow: { color: colors.muted, fontSize: 11 },
-  walkIcon: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center'
   },
-  walkIconActive: { backgroundColor: colors.text },
-  duration: { color: colors.text, fontSize: 14, fontWeight: '800' },
-  fastest: {
-    color: colors.text,
-    fontSize: 9.5,
-    fontWeight: '700',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.12)'
+  filterChipActive: { backgroundColor: colors.text, borderColor: colors.text },
+  filterDisabled: { opacity: 0.45 },
+  filterText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
+  filterTextActive: { color: colors.bg },
+  list: { flexShrink: 1 },
+  listContent: { paddingBottom: 6 },
+  card: {
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.07)'
   },
-  fareTop: { color: colors.text, fontSize: 12, fontWeight: '700' },
-  routePath: { color: colors.text, fontSize: 12, fontWeight: '600', marginTop: 7 },
-  meta: { color: colors.muted, fontSize: 11, marginTop: 2 },
-  detail: { marginTop: 9, paddingTop: 9, borderTopWidth: 1, borderTopColor: colors.borderSubtle, gap: 8 },
-  timelineWrap: { gap: 5 },
-  timelineItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  timelineLabel: { color: colors.dim, fontSize: 9.5, fontWeight: '700', letterSpacing: 0.3 },
-  timelineName: { flex: 1, color: colors.text, fontSize: 12, fontWeight: '600' },
-  timelineSide: { color: colors.muted, fontSize: 10.5, fontWeight: '600' },
-  rideRow: {
+  cardSelected: {
+    backgroundColor: '#15181F',
+    borderWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 22,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    marginVertical: 2
+  },
+  compactTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  compactDuration: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  compactMeta: { color: colors.muted, fontSize: 11.5, marginTop: 5 },
+  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  badgeSmall: {
+    minWidth: 34,
+    height: 28,
+    paddingHorizontal: 7,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  badgeSmallText: { color: colors.text, fontSize: 12.5, fontWeight: '800' },
+  badgeArrowSmall: { color: colors.dim, fontSize: 15, fontWeight: '700' },
+  badgeBig: {
+    minWidth: 46,
+    height: 36,
+    paddingHorizontal: 9,
+    borderRadius: 13,
+    backgroundColor: colors.text,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  badgeBigText: { color: DARK, fontSize: 16, fontWeight: '800' },
+  badgeArrow: { color: colors.dim, fontSize: 18, fontWeight: '700' },
+  selectedTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  selectedDuration: { color: colors.text, fontSize: 25, fontWeight: '800' },
+  fastest: { color: ACCENT, fontSize: 12, fontWeight: '700' },
+  price: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  selectedPrice: { fontSize: 16 },
+  freeText: { color: colors.muted, fontWeight: '600' },
+  stripRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
+  stripSide: { flexDirection: 'row', alignItems: 'center', gap: 3, minWidth: 24, justifyContent: 'center' },
+  stripSideText: { color: colors.muted, fontSize: 12.5, fontWeight: '700' },
+  stripBar: {
+    flex: 1,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: ACCENT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6
+  },
+  stripBarText: { color: DARK, fontSize: 13, fontWeight: '800' },
+  walkStrip: {
+    marginTop: 12,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,255,255,0.22)',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginLeft: 3,
-    paddingLeft: 10,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.border,
-    paddingVertical: 1
+    justifyContent: 'center',
+    gap: 8
   },
-  rideLine: { width: 6, height: 6, borderRadius: 3 },
-  rideText: { flex: 1, color: colors.muted, fontSize: 11.5, fontWeight: '600' },
-  note: { color: colors.muted, fontSize: 11.5, lineHeight: 17 },
-  stepsBox: {
-    gap: 6,
-    padding: 9,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.04)'
-  },
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
-  stepLine: { flex: 1, color: colors.muted, fontSize: 11.5, lineHeight: 17 },
-  stepArrive: { color: colors.text, fontSize: 11.5, fontWeight: '600', marginTop: 2 },
-  fareNote: { color: colors.dim, fontSize: 10.5, fontWeight: '600' },
-  actions: { flexDirection: 'row', gap: 8 },
+  walkStripText: { color: colors.text, fontSize: 13.5, fontWeight: '700' },
+  selectedSub: { color: colors.muted, fontSize: 12, marginTop: 10 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
   goBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    height: 38,
-    borderRadius: 12,
+    gap: 8,
+    height: 46,
+    borderRadius: 999,
     backgroundColor: colors.text
   },
-  goBtnText: { color: colors.bg, fontSize: 12.5, fontWeight: '800' },
-  stepsBtn: {
-    width: 124,
+  goBtnText: { color: colors.bg, fontSize: 14, fontWeight: '800' },
+  stepsCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  stepsCircleActive: { backgroundColor: colors.text, borderColor: colors.text },
+  moreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    height: 38,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.04)'
+    gap: 6,
+    paddingVertical: 14
   },
-  stepsBtnText: { color: colors.text, fontSize: 12, fontWeight: '600' }
+  moreText: { color: colors.muted, fontSize: 12.5, fontWeight: '700' },
+  filterEmpty: { alignItems: 'center', paddingVertical: 26, gap: 12 },
+  filterEmptyTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  filterReset: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: colors.text
+  },
+  filterResetText: { color: colors.bg, fontSize: 12, fontWeight: '800' },
+  stepsBox: {
+    gap: 6,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    marginTop: 10
+  },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
+  stepLine: { flex: 1, color: colors.muted, fontSize: 11.5, lineHeight: 17 },
+  stepArrive: { color: colors.text, fontSize: 11.5, fontWeight: '600', marginTop: 2 },
+  fareNote: { color: colors.dim, fontSize: 10.5, fontWeight: '600' },
+  skBigCard: {
+    padding: 14,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.028)',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    gap: 12
+  },
+  skCompact: { paddingVertical: 12, paddingHorizontal: 4, gap: 9 },
+  skRowTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  skBox: { borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.09)' }
 });

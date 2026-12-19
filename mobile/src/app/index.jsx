@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -139,7 +138,7 @@ export default function HomeScreen() {
   const fitRoute = useCallback(() => {
     if (!mapRef.current || !mapReady || !routeCoords.length) return;
     mapRef.current.fitToCoordinates(routeCoords, {
-      edgePadding: { top: 120, right: 36, bottom: Math.round(winHeight * 0.54), left: 36 },
+      edgePadding: { top: 115, right: 36, bottom: Math.round(winHeight * 0.62), left: 36 },
       animated: true
     });
   }, [mapReady, routeCoords, winHeight]);
@@ -243,7 +242,7 @@ export default function HomeScreen() {
           </Marker>
         )}
 
-        {!routes &&
+        {!routes && !noRoutes && !loadingRoute &&
           nearbyStops.map(({ stop }, idx) => (
             <Marker
               key={`nearby_${stop.id || idx}`}
@@ -310,7 +309,7 @@ export default function HomeScreen() {
       {/* Üst alan */}
       <View style={[styles.topWrap, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
         {offline && <OfflineBanner />}
-        {(routes && activeRoute) || noRoutes ? (
+        {(routes && activeRoute) || noRoutes || loadingRoute ? (
           <View style={styles.routeTopCard}>
             <View style={styles.routeLines}>
               <Pressable style={styles.routeLine} onPress={() => openSearch('from')}>
@@ -368,7 +367,7 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {!routes && !noRoutes && !pickTarget && nearbyStop && (
+        {!routes && !noRoutes && !loadingRoute && !pickTarget && nearbyStop && (
           <Pressable
             style={styles.nearbyCard}
             onPress={() =>
@@ -401,7 +400,7 @@ export default function HomeScreen() {
           </Pressable>
         )}
 
-        {!routes && !noRoutes && !pickTarget && !nearbyStop && (
+        {!routes && !noRoutes && !loadingRoute && !pickTarget && !nearbyStop && (
           <Pressable
             style={styles.nearbyCard}
             onPress={async () => {
@@ -431,14 +430,7 @@ export default function HomeScreen() {
         )}
       </View>
 
-      {loadingRoute && (
-        <View style={styles.loadingPill}>
-          <ActivityIndicator size="small" color={colors.text} />
-          <Text style={styles.loadingText}>En hızlı rota hesaplanıyor…</Text>
-        </View>
-      )}
-
-      {(routes || noRoutes) && (
+      {(routes || noRoutes || loadingRoute) && (
         <RouteSheet
           bottomInset={insets.bottom}
           onChangeOrigin={() => openSearch('from')}
@@ -449,7 +441,7 @@ export default function HomeScreen() {
         />
       )}
 
-      {!routes && !noRoutes && (
+      {!routes && !noRoutes && !loadingRoute && (
         <>
           <Pressable
             style={[styles.fab, { bottom: insets.bottom + 122 }]}
@@ -480,7 +472,7 @@ export default function HomeScreen() {
         </>
       )}
 
-      {!routes && !noRoutes && (
+      {!routes && !noRoutes && !loadingRoute && (
         <View style={[styles.bottomRow, { bottom: insets.bottom + 18 }]} pointerEvents="box-none">
           <Pressable style={styles.mainNavBtn} onPress={() => router.push('/live')}>
             <Bus size={16} color={colors.text} />
@@ -628,21 +620,6 @@ const styles = StyleSheet.create({
   badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, minWidth: 24, alignItems: 'center' },
   badgeText: { color: colors.white, fontSize: 10, fontWeight: '800' },
   etaText: { color: colors.text, fontSize: 10.5, fontWeight: '700' },
-  loadingPill: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '48%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(17, 21, 27, 0.96)',
-    borderWidth: 1,
-    borderColor: colors.border
-  },
-  loadingText: { color: colors.text, fontSize: 12.5, fontWeight: '600' },
   bottomRow: {
     position: 'absolute',
     left: 14,
