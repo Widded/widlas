@@ -1,16 +1,35 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { ChevronLeft, Navigation, MapPin } from 'lucide-react-native';
 
 import { getLineColor } from '../lib/lineColors';
 import { bearingDegrees, distanceMeters, relativeArrowDegrees, walkingMinutes } from '../lib/walkGuidance';
+import { fetchWalkingPath } from '../services/api';
 import { useApp } from '../state/AppContext';
 import { mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { colors } from '../theme';
+
+const destinationPoint = (lat, lon, distance, bearingDeg) => {
+  const R = 6371000;
+  const d = Number(distance) / R;
+  const brng = (Number(bearingDeg) * Math.PI) / 180;
+  const lat1 = (lat * Math.PI) / 180;
+  const lon1 = (lon * Math.PI) / 180;
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng)
+  );
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(brng) * Math.sin(d) * Math.cos(lat1),
+      Math.cos(d) - Math.sin(lat1) * Math.sin(lat2)
+    );
+  return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
+};
 
 export default function WalkScreen() {
   const params = useLocalSearchParams();
@@ -34,17 +53,27 @@ export default function WalkScreen() {
   const [error, setError] = useState('');
   const [mapReady, setMapReady] = useState(false);
   const [compassHeading, setCompassHeading] = useState(null);
+  const [walkPath, setWalkPath] = useState([]);
   const mapRef = useRef(null);
   const fittedRef = useRef(false);
+  const routeOriginRef = useRef(null);
+  const requestIdRef = useRef(0);
+
+  const walkPathCoords = useMemo(
+    () => walkPath.map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
+    [walkPath]
+  );
 
   const fitBoth = useCallback(
     (pos) => {
       if (!mapReady || !mapRef.current || !pos || !validStop) return;
       mapRef.current.fitToCoordinates(
-        [
-          { latitude: pos.lat, longitude: pos.lon },
-          { latitude: stop.lat, longitude: stop.lon }
-        ],
+        walkPathCoords.length > 1
+          ? walkPathCoords
+          : [
+              { latitude: pos.lat, longitude: pos.lon },
+              { latitude: stop.lat, longitude: stop.lon }
+            ],
         {
           edgePadding: { top: 90, right: 50, bottom: 260, left: 50 },
           animated: !fittedRef.current
@@ -52,7 +81,7 @@ export default function WalkScreen() {
       );
       fittedRef.current = true;
     },
-    [mapReady, stop.lat, stop.lon, validStop]
+    [mapReady, stop.lat, stop.lon, validStop, walkPathCoords]
   );
 
   useEffect(() => {
@@ -121,11 +150,42 @@ export default function WalkScreen() {
     };
   }, []);
 
+  // Yürüyüş rotası: sokakları takip eden Mapbox yaya güzergâhı (35 m'de bir güncellenir).
+  useEffect(() => {
+    if (!position || !validStop) return;
+    const last = routeOriginRef.current;
+    if (last && distanceMeters(position, last) < 35) return;
+    routeOriginRef.current = { lat: position.lat, lon: position.lon };
+    const id = ++requestIdRef.current;
+    fetchWalkingPath(position.lat, position.lon, stop.lat, stop.lon)
+      .then((points) => {
+        if (id === requestIdRef.current && Array.isArray(points) && points.length > 1) {
+          setWalkPath(points);
+        }
+      })
+      .catch(() => {});
+  }, [position, validStop, stop.lat, stop.lon]);
+
   const distance = position ? distanceMeters(position, stop) : null;
   const bearing = position ? bearingDegrees(position, stop) : null;
   const heading = compassHeading ?? position?.heading ?? NaN;
   const arrow = position ? relativeArrowDegrees(bearing, heading) : 0;
   const arrived = distance != null && distance < 25;
+
+  // Konum noktasından cihazın baktığı yöne doğru yön konisi.
+  const coneCoords = useMemo(() => {
+    if (!position) return [];
+    const direction = Number.isFinite(heading) ? heading : Number.isFinite(bearing) ? bearing : 0;
+    const points = [{ latitude: position.lat, longitude: position.lon }];
+    const spread = 30;
+    const steps = 8;
+    for (let i = 0; i <= steps; i += 1) {
+      const angle = direction - spread + (2 * spread * i) / steps;
+      const [lat, lon] = destinationPoint(position.lat, position.lon, 32, angle);
+      points.push({ latitude: lat, longitude: lon });
+    }
+    return points;
+  }, [position, heading, bearing]);
 
   return (
     <View style={styles.root}>
@@ -149,14 +209,32 @@ export default function WalkScreen() {
         >
           {position && (
             <>
-              <Polyline
-                coordinates={[
-                  { latitude: position.lat, longitude: position.lon },
-                  { latitude: stop.lat, longitude: stop.lon }
-                ]}
-                strokeColor={lineColor}
-                strokeWidth={4}
-              />
+              {coneCoords.length > 2 && (
+                <Polygon
+                  coordinates={coneCoords}
+                  fillColor="rgba(96, 165, 250, 0.22)"
+                  strokeColor="rgba(96, 165, 250, 0.2)"
+                  strokeWidth={1}
+                />
+              )}
+              {walkPathCoords.length > 1 && (
+                <>
+                  <Polyline
+                    coordinates={walkPathCoords}
+                    strokeColor="rgba(15, 23, 42, 0.85)"
+                    strokeWidth={7}
+                    lineCap="round"
+                    lineJoin="round"
+                  />
+                  <Polyline
+                    coordinates={walkPathCoords}
+                    strokeColor={lineColor}
+                    strokeWidth={4}
+                    lineCap="round"
+                    lineJoin="round"
+                  />
+                </>
+              )}
               <Marker
                 coordinate={{ latitude: position.lat, longitude: position.lon }}
                 anchor={{ x: 0.5, y: 0.5 }}
