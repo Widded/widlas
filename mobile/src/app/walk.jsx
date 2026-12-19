@@ -25,6 +25,7 @@ export default function WalkScreen() {
   };
   const lineCode = String(params.line || '');
   const lineColor = String(params.color || getLineColor(lineCode));
+  const walkMode = params.mode === 'walk';
   const validStop = Number.isFinite(stop.lat) && Number.isFinite(stop.lon);
 
   const [position, setPosition] = useState(
@@ -183,7 +184,7 @@ export default function WalkScreen() {
           <ChevronLeft size={20} color={colors.text} />
         </Pressable>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.eyebrow}>DURAĞA YÜRÜ</Text>
+          <Text style={styles.eyebrow}>{walkMode ? 'YÜRÜYEREK GİT' : 'DURAĞA YÜRÜ'}</Text>
           <Text style={styles.topTitle} numberOfLines={1}>
             {lineCode ? `${lineCode} · ` : ''}
             {stop.name}
@@ -213,11 +214,17 @@ export default function WalkScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.distance}>
-                  {arrived ? 'Durağa ulaştın' : `${Math.round(distance)} m`}
+                  {arrived
+                    ? walkMode
+                      ? 'Hedefe ulaştın'
+                      : 'Durağa ulaştın'
+                    : `${Math.round(distance)} m`}
                 </Text>
                 <Text style={styles.sub}>
                   {arrived
-                    ? 'Otobüsü bekleyebilirsin.'
+                    ? walkMode
+                      ? 'Varış noktasındasın.'
+                      : 'Otobüsü bekleyebilirsin.'
                     : `~${walkingMinutes(distance)} dk yürüme · ${stop.name}`}
                 </Text>
               </View>
