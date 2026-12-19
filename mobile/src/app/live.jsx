@@ -29,9 +29,13 @@ import {
 import { OfflineBanner, ErrorState, SkeletonList } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines, allStopsDB } from '../data/db';
-import { getNearestBus } from '../services/kentkart';
+import { getLineBuses, getNearestBus } from '../services/kentkart';
 import { getLineColor, getLineInk } from '../lib/lineColors';
-import { haversineMeters } from '../lib/liveEta';
+import {
+  arrivalTimesForStop,
+  haversineMeters,
+  mergeOfficialEta
+} from '../lib/liveEta';
 import { useApp } from '../state/AppContext';
 
 const BG = '#070D0B';
@@ -61,6 +65,47 @@ const normalize = (v) =>
 const destOf = (headSign) => {
   const parts = String(headSign || '').split(' - ');
   return parts.length > 1 ? parts[parts.length - 1] : String(headSign || '');
+};
+
+const formatHeadSign = (headSign) =>
+  String(headSign || '')
+    .split(' - ')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' → ');
+
+const lineSortValue = (code) => {
+  const n = parseInt(code, 10);
+  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+};
+
+// Durakta duran tüm hat+yön çiftleri (aynı durak ID'si iki yöne de hizmet edebilir).
+const directionsForStop = (stop) => {
+  if (!stop?.id) return [];
+  const stopId = String(stop.id);
+  const list = [];
+  Object.values(etusLines).forEach((line) => {
+    (line.directions || []).forEach((dir, idx) => {
+      const ids = dir.stopIds || [];
+      if (!ids.some((sid) => String(sid) === stopId)) return;
+      const headSign = dir.headSign || '';
+      list.push({
+        key: `${line.code}_${idx}`,
+        code: line.code,
+        direction: String(idx),
+        dirIdx: idx,
+        dest: destOf(headSign) || `Hat ${line.code}`,
+        headSignText: formatHeadSign(headSign),
+        color: getLineColor(line.code, line.color)
+      });
+    });
+  });
+  return list.sort(
+    (a, b) =>
+      lineSortValue(a.code) - lineSortValue(b.code) ||
+      a.code.localeCompare(b.code, 'tr') ||
+      a.dirIdx - b.dirIdx
+  );
 };
 
 const fmtDist = (m) => {
@@ -106,6 +151,8 @@ export default function NeredeScreen() {
   const initialStopId =
     params.stopId && allStopsDB[String(params.stopId)] ? String(params.stopId) : null;
   const [selectedStopId, setSelectedStopId] = useState(initialStopId);
+  const [chosenDir, setChosenDir] = useState(null); // { stopId, key }
+  const [dirQuery, setDirQuery] = useState('');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -113,67 +160,125 @@ export default function NeredeScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [stopQuery, setStopQuery] = useState('');
   const silentInFlightRef = useRef(false);
+  const activeLoadKeyRef = useRef(null);
 
   const autoStop = useMemo(
     () => (liveLocation ? findNearestStop(liveLocation) : null),
     [liveLocation]
   );
   const stop = selectedStopId ? allStopsDB[selectedStopId] : autoStop?.stop || null;
+  const stopIdStr = stop?.id != null ? String(stop.id) : null;
   const stopDistance =
     stop && liveLocation
       ? haversineMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon)
       : null;
 
-  const loadStop = useCallback(async (targetStop, silent = false, soft = false) => {
-    if (!targetStop) return;
+  const directionOptions = useMemo(() => directionsForStop(stop), [stop]);
+  const selectedDir = useMemo(() => {
+    if (!stopIdStr) return null;
+    const match =
+      chosenDir && chosenDir.stopId === stopIdStr
+        ? directionOptions.find((opt) => opt.key === chosenDir.key)
+        : null;
+    if (match) return match;
+    return directionOptions.length === 1 ? directionOptions[0] : null;
+  }, [chosenDir, directionOptions, stopIdStr]);
+  const filteredDirs = useMemo(() => {
+    const q = normalize(dirQuery.trim());
+    if (!q) return directionOptions;
+    return directionOptions.filter((opt) =>
+      normalize(`${opt.code} ${opt.dest} ${opt.headSignText}`).includes(q)
+    );
+  }, [directionOptions, dirQuery]);
+
+  const loadDirection = useCallback(async (targetStop, targetDir, silent = false, soft = false) => {
+    if (!targetStop || !targetDir) return;
+    const key = `${targetStop.id}_${targetDir.key}`;
+    const dirIdx = Number(targetDir.direction);
     if (silent) {
       if (silentInFlightRef.current) return;
       silentInFlightRef.current = true;
-    }
-    if (!silent) {
+    } else {
       setLoading(true);
       setError('');
-    }
-    if (!silent && !soft) {
-      setRows([]);
-      setUpdatedAt(null);
+      if (!soft) {
+        setRows([]);
+        setUpdatedAt(null);
+      }
     }
     try {
-      const json = await getNearestBus({
-        stopId: targetStop.id,
-        lat: targetStop.lat,
-        lng: targetStop.lon
+      const line = etusLines[targetDir.code];
+      const dirData = line?.directions?.[dirIdx];
+      if (!line || !dirData) throw new Error('no-direction');
+
+      const [lineResult, nearResult] = await Promise.all([
+        getLineBuses({ code: targetDir.code, direction: dirIdx })
+          .then((value) => ({ value }))
+          .catch((error) => ({ error })),
+        getNearestBus({ stopId: targetStop.id, lat: targetStop.lat, lng: targetStop.lon })
+          .then((value) => ({ value }))
+          .catch((error) => ({ error }))
+      ]);
+      if (activeLoadKeyRef.current !== key) return;
+      if (lineResult.error && nearResult.error) throw lineResult.error;
+
+      const lineBuses = Array.isArray(lineResult.value) ? lineResult.value : [];
+      const nearestBuses = Array.isArray(nearResult.value?.busList)
+        ? nearResult.value.busList
+        : [];
+      const merged = mergeOfficialEta(lineBuses, nearestBuses, targetDir.code, dirIdx);
+      const arrivals = arrivalTimesForStop({
+        buses: merged,
+        path: dirData.path,
+        targetStop,
+        stopCount: dirData.stopIds?.length || 20
       });
-      const parsed = [];
-      (json.busList || []).forEach((bus, idx) => {
-        const code = String(bus.displayRouteCode || '').trim();
+
+      // Güzergâh listesinde görünmeyen ama resmi nearest/bus'ta olan araçları da ekle.
+      const linePlates = new Set(
+        lineBuses.map((bus) => String(bus.plateNumber || bus.plate || '').trim()).filter(Boolean)
+      );
+      const officialOnly = [];
+      nearestBuses.forEach((bus, idx) => {
+        if (String(bus.displayRouteCode) !== String(targetDir.code)) return;
+        if (String(bus.direction) !== String(dirIdx)) return;
         const etaRaw = Number(bus.timeDiff);
-        if (!code || !Number.isFinite(etaRaw) || etaRaw < 0) return;
+        if (!Number.isFinite(etaRaw) || etaRaw < 0) return;
+        const plate = String(bus.plate || bus.plateNumber || '').trim();
+        if (plate && linePlates.has(plate)) return;
         const stopDiffRaw = Number(bus.stopDiff);
-        const stopDiff =
-          Number.isFinite(stopDiffRaw) && stopDiffRaw >= 0 ? Math.round(stopDiffRaw) : null;
-        const head = bus.headSign || bus.displayName || '';
-        parsed.push({
-          key: `${code}_${bus.direction}_${bus.busId || idx}`,
-          code,
-          direction: String(bus.direction ?? '0'),
-          dest: destOf(head) || `Hat ${code}`,
+        officialOnly.push({
+          ...bus,
+          busId: bus.busId || `official_${idx}`,
+          plateNumber: plate,
           eta: Math.max(0, Math.round(etaRaw)),
-          stopDiff,
-          plate: String(bus.plate || bus.plateNumber || '').trim()
+          stopsLeft:
+            Number.isFinite(stopDiffRaw) && stopDiffRaw >= 0 ? Math.round(stopDiffRaw) : null
         });
       });
-      parsed.sort(
-        (a, b) =>
-          a.eta - b.eta ||
-          (a.stopDiff ?? 99) - (b.stopDiff ?? 99) ||
-          a.code.localeCompare(b.code, 'tr')
-      );
+
+      const parsed = [...arrivals, ...officialOnly]
+        .map((bus, idx) => {
+          const etaRaw = Number(bus.eta);
+          if (!Number.isFinite(etaRaw)) return null;
+          const stopsRaw = Number(bus.stopsLeft ?? bus.stopDiff);
+          return {
+            key: `${targetDir.code}_${targetDir.direction}_${
+              bus.busId || bus.plateNumber || bus.plate || idx
+            }`,
+            plate: String(bus.plateNumber || bus.plate || '').trim(),
+            eta: Math.max(0, Math.round(etaRaw)),
+            stopDiff: Number.isFinite(stopsRaw) && stopsRaw >= 0 ? Math.round(stopsRaw) : null
+          };
+        })
+        .filter(Boolean);
+      parsed.sort((a, b) => a.eta - b.eta || (a.stopDiff ?? 99) - (b.stopDiff ?? 99));
+
       setRows(parsed);
       setUpdatedAt(Date.now());
       setError('');
     } catch (e) {
-      if (!silent) {
+      if (!silent && activeLoadKeyRef.current === key) {
         setError(
           e?.message === 'api-origin-missing'
             ? 'Canlı veri adresi tanımlı değil (EXPO_PUBLIC_API_ORIGIN).'
@@ -186,13 +291,16 @@ export default function NeredeScreen() {
     }
   }, []);
 
-  // Durak seçiliyken 5 saniyede bir yaklaşan araçları yenile.
+  // Seçili durak + yön için 5 saniyede bir yaklaşan araçları yenile.
   useEffect(() => {
-    if (!stop || !isFocused) return undefined;
-    loadStop(stop);
-    const timer = setInterval(() => loadStop(stop, true), 5000);
+    const key = isFocused && stop && selectedDir ? `${stop.id}_${selectedDir.key}` : null;
+    activeLoadKeyRef.current = key;
+    if (!key) return undefined;
+    // oxlint-disable-next-line react/set-state-in-effect
+    loadDirection(stop, selectedDir);
+    const timer = setInterval(() => loadDirection(stop, selectedDir, true), 5000);
     return () => clearInterval(timer);
-  }, [stop, isFocused, loadStop]);
+  }, [stop, selectedDir, isFocused, loadDirection]);
 
   const pickerStops = useMemo(() => {
     const q = normalize(stopQuery.trim());
@@ -224,18 +332,42 @@ export default function NeredeScreen() {
     setPickerOpen(true);
   };
 
+  const resetBoardState = () => {
+    setRows([]);
+    setUpdatedAt(null);
+    setLoading(false);
+    setError('');
+  };
+
   const pickStop = (id) => {
-    setSelectedStopId(id);
+    setSelectedStopId(id == null ? null : String(id));
+    setChosenDir(null);
+    setDirQuery('');
+    resetBoardState();
     setPickerOpen(false);
     setStopQuery('');
   };
 
-  const openLiveMap = (row) => {
+  const pickDirection = (opt) => {
+    if (!stop) return;
+    setChosenDir({ stopId: String(stop.id), key: opt.key });
+    setDirQuery('');
+    resetBoardState();
+  };
+
+  const openDirectionChooser = () => {
+    if (!stop || directionOptions.length <= 1) return;
+    setChosenDir(null);
+    setDirQuery('');
+    resetBoardState();
+  };
+
+  const openLiveMap = (dir) => {
     router.push({
       pathname: '/live-map',
       params: {
-        ...(row?.code ? { code: row.code } : {}),
-        ...(row?.direction != null ? { direction: String(row.direction) } : {}),
+        ...(dir?.code ? { code: dir.code } : {}),
+        ...(dir?.direction != null ? { direction: String(dir.direction) } : {}),
         ...(stop?.id ? { stopId: String(stop.id) } : {})
       }
     });
@@ -244,8 +376,7 @@ export default function NeredeScreen() {
   const hero = rows[0] || null;
   const others = rows.slice(1);
   const initialLoading = loading && updatedAt == null && !error;
-  const routeCodes = stop ? [...new Set(stop.routes || [])] : [];
-  const heroColor = hero ? getLineColor(hero.code, etusLines[hero.code]?.color) : MINT;
+  const heroColor = selectedDir ? selectedDir.color : MINT;
 
   return (
     <View style={styles.root}>
@@ -338,18 +469,138 @@ export default function NeredeScreen() {
             </View>
           </Pressable>
 
-          <View style={styles.statusRow}>
+          {!selectedDir ? (
+            <ScrollView
+              style={{ flex: 1 }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[styles.board, { paddingBottom: insets.bottom + 28 }]}
+            >
+              <View style={styles.dirChooser}>
+                <Text style={styles.sectionTitle}>YÖN SEÇ</Text>
+                <Text style={styles.dirSub}>
+                  {stop.name} durağından hangi hatta, hangi yöne gideceksin?
+                </Text>
+                <View style={styles.dirSearch}>
+                  <Search size={16} color={MUTED} />
+                  <TextInput
+                    style={styles.dirSearchInput}
+                    value={dirQuery}
+                    onChangeText={setDirQuery}
+                    placeholder="Hat veya yön ara…"
+                    placeholderTextColor={MUTED}
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    returnKeyType="search"
+                    accessibilityLabel="Yön ara"
+                  />
+                  {dirQuery.length > 0 ? (
+                    <Pressable
+                      onPress={() => setDirQuery('')}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel="Aramayı temizle"
+                    >
+                      <X size={15} color={MUTED} />
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                {filteredDirs.length > 0 ? (
+                  <View style={{ gap: 9 }}>
+                    {filteredDirs.map((opt) => (
+                      <Pressable
+                        key={opt.key}
+                        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                        onPress={() => pickDirection(opt)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${opt.code} ${opt.dest} yönü`}
+                      >
+                        <View style={[styles.badge, { backgroundColor: opt.color }]}>
+                          <Text style={[styles.badgeText, { color: getLineInk(opt.color) }]}>
+                            {opt.code}
+                          </Text>
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.rowDest} numberOfLines={2}>
+                            {opt.dest} yönü
+                          </Text>
+                          {opt.headSignText ? (
+                            <Text style={styles.rowSub} numberOfLines={1}>
+                              {opt.headSignText}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <ChevronRight size={16} color={MUTED} />
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <View style={styles.emptyCard}>
+                    <View style={styles.emptyIcon}>
+                      <Search size={20} color={MUTED} />
+                    </View>
+                    <Text style={styles.emptyTitle}>Yön bulunamadı</Text>
+                    <Text style={styles.emptySub}>
+                      “{dirQuery}” aramasına uyan bir hat veya yön yok.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </ScrollView>
+          ) : (
+            <>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.stopCard,
+                  styles.dirCard,
+                  pressed && styles.stopCardPressed
+                ]}
+                onPress={openDirectionChooser}
+                accessibilityRole="button"
+                accessibilityLabel={`Yön: ${selectedDir.code} ${selectedDir.dest} yönü${
+                  directionOptions.length > 1 ? '. Yön değiştir' : ''
+                }`}
+              >
+                <View
+                  style={[styles.badge, styles.dirBadge, { backgroundColor: selectedDir.color }]}
+                >
+                  <Text style={[styles.badgeText, { color: getLineInk(selectedDir.color) }]}>
+                    {selectedDir.code}
+                  </Text>
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.stopEyebrow}>YÖN</Text>
+                  <Text style={styles.dirTitle} numberOfLines={1}>
+                    {selectedDir.dest} yönü
+                  </Text>
+                  {selectedDir.headSignText ? (
+                    <Text style={styles.stopSub} numberOfLines={1}>
+                      {selectedDir.headSignText}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.changePill}>
+                  <Text style={styles.changePillText}>
+                    {directionOptions.length > 1 ? 'Değiştir' : 'Tek yön'}
+                  </Text>
+                </View>
+              </Pressable>
+
+              <View style={styles.statusRow}>
             <View style={[styles.statusDot, offline && { backgroundColor: '#FBBF24' }]} />
             <Text style={styles.statusLabel}>{offline ? 'Çevrimdışı' : 'Canlı'}</Text>
             <Text style={styles.statusTime} numberOfLines={1} accessibilityLiveRegion="polite">
               {updatedAt
                 ? `· ${fmtTime(updatedAt)}`
-                : loading
-                  ? '· Güncelleniyor…'
-                  : '· Bağlanıyor…'}
+                : error
+                  ? '· Bağlanamadı'
+                  : loading
+                    ? '· Güncelleniyor…'
+                    : '· Bağlanıyor…'}
             </Text>
             <Pressable
-              onPress={() => (stop ? loadStop(stop, false, true) : requestLocation())}
+              onPress={() => loadDirection(stop, selectedDir, false, true)}
               style={({ pressed }) => [styles.refreshAction, pressed && styles.pressed]}
               hitSlop={6}
               accessibilityRole="button"
@@ -375,7 +626,7 @@ export default function NeredeScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={loading && updatedAt != null}
-                onRefresh={() => loadStop(stop, false, true)}
+                onRefresh={() => loadDirection(stop, selectedDir, false, true)}
                 tintColor={MUTED}
                 colors={[MUTED]}
               />
@@ -384,20 +635,23 @@ export default function NeredeScreen() {
             {initialLoading ? (
               <SkeletonList count={3} />
             ) : error && updatedAt == null ? (
-              <ErrorState message={error} onRetry={() => loadStop(stop)} />
+              <ErrorState
+                message={error}
+                onRetry={() => loadDirection(stop, selectedDir)}
+              />
             ) : hero ? (
               <>
                 <View style={styles.heroCard}>
                   <View style={styles.heroTop}>
                     <View style={[styles.heroBadge, { backgroundColor: heroColor }]}>
                       <Text style={[styles.heroBadgeText, { color: getLineInk(heroColor) }]}>
-                        {hero.code}
+                        {selectedDir.code}
                       </Text>
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.heroEyebrow}>YAKLAŞAN İLK ARAÇ</Text>
                       <Text style={styles.heroDest} numberOfLines={2}>
-                        {hero.dest}
+                        {selectedDir.dest}
                       </Text>
                     </View>
                     <View style={styles.heroEtaBox}>
@@ -426,9 +680,9 @@ export default function NeredeScreen() {
 
                   <Pressable
                     style={({ pressed }) => [styles.mapBtn, pressed && styles.mapBtnPressed]}
-                    onPress={() => openLiveMap(hero)}
+                    onPress={() => openLiveMap(selectedDir)}
                     accessibilityRole="button"
-                    accessibilityLabel={`${hero.code} ${hero.dest}. Canlı haritada gör`}
+                    accessibilityLabel={`${selectedDir.code} ${selectedDir.dest} yönü. Canlı haritada gör`}
                   >
                     <LocateFixed size={16} color={MINT_BRIGHT} />
                     <Text style={styles.mapBtnText}>Canlı haritada gör</Text>
@@ -445,90 +699,69 @@ export default function NeredeScreen() {
                       </View>
                     </View>
 
-                    {others.map((row) => {
-                      const c = getLineColor(row.code, etusLines[row.code]?.color);
-                      return (
-                        <Pressable
-                          key={row.key}
-                          style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                          onPress={() => openLiveMap(row)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${row.code} ${row.dest}, ${
-                            row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
-                          }. Canlı haritada gör`}
-                        >
-                          <View style={[styles.badge, { backgroundColor: c }]}>
-                            <Text style={[styles.badgeText, { color: getLineInk(c) }]}>
-                              {row.code}
-                            </Text>
-                          </View>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text style={styles.rowDest} numberOfLines={2}>
-                              {row.dest}
-                            </Text>
-                            <Text style={styles.rowSub} numberOfLines={1}>
-                              {[stopsTextOf(row.stopDiff), row.plate]
-                                .filter(Boolean)
-                                .join(' · ') || 'Yaklaşıyor'}
-                            </Text>
-                          </View>
-                          <View style={styles.etaChip}>
-                            <Text style={styles.etaChipText}>
-                              {row.eta <= 0 ? '<1' : row.eta} dk
-                            </Text>
-                          </View>
-                          <ChevronRight size={16} color={MUTED} />
-                        </Pressable>
-                      );
-                    })}
+                    {others.map((row) => (
+                      <Pressable
+                        key={row.key}
+                        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                        onPress={() => openLiveMap(selectedDir)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${selectedDir.code} ${selectedDir.dest} yönü, ${
+                          row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
+                        }. Canlı haritada gör`}
+                      >
+                        <View style={[styles.badge, { backgroundColor: heroColor }]}>
+                          <Text style={[styles.badgeText, { color: getLineInk(heroColor) }]}>
+                            {selectedDir.code}
+                          </Text>
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.rowDest} numberOfLines={2}>
+                            {selectedDir.dest}
+                          </Text>
+                          <Text style={styles.rowSub} numberOfLines={1}>
+                            {[stopsTextOf(row.stopDiff), row.plate]
+                              .filter(Boolean)
+                              .join(' · ') || 'Yaklaşıyor'}
+                          </Text>
+                        </View>
+                        <View style={styles.etaChip}>
+                          <Text style={styles.etaChipText}>
+                            {row.eta <= 0 ? '<1' : row.eta} dk
+                          </Text>
+                        </View>
+                        <ChevronRight size={16} color={MUTED} />
+                      </Pressable>
+                    ))}
                   </View>
                 ) : null}
               </>
             ) : updatedAt != null ? (
-              <>
-                <View style={styles.emptyCard}>
-                  <View style={styles.emptyIcon}>
-                    <Bus size={22} color={MUTED} />
-                  </View>
-                  <Text style={styles.emptyTitle}>Yaklaşan araç yok</Text>
-                  <Text style={styles.emptySub}>
-                    Bu durağa yaklaşan canlı otobüs görünmüyor. Pano 5 saniyede bir otomatik
-                    güncellenir.
-                  </Text>
+              <View style={styles.emptyCard}>
+                <View style={styles.emptyIcon}>
+                  <Bus size={22} color={MUTED} />
                 </View>
-                {routeCodes.length > 0 ? (
-                  <View style={styles.routesBlock}>
-                    <Text style={styles.sectionTitle}>BU DURAKTAN GEÇEN HATLAR</Text>
-                    <View style={styles.routeChips}>
-                      {routeCodes.map((code) => {
-                        const c = getLineColor(code, etusLines[code]?.color);
-                        return (
-                          <Pressable
-                            key={code}
-                            style={({ pressed }) => [styles.routeChip, pressed && styles.pressed]}
-                            onPress={() => openLiveMap({ code })}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${code} hattını canlı haritada gör`}
-                          >
-                            <View style={[styles.routeChipBadge, { backgroundColor: c }]}>
-                              <Text
-                                style={[styles.routeChipBadgeText, { color: getLineInk(c) }]}
-                              >
-                                {code}
-                              </Text>
-                            </View>
-                            <Text style={styles.routeChipText}>Canlı haritada gör</Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
+                <Text style={styles.emptyTitle}>Yaklaşan araç yok</Text>
+                <Text style={styles.emptySub}>
+                  {selectedDir.code} hattının {selectedDir.dest} yönünde bu durağa yaklaşan
+                  canlı otobüs görünmüyor. Pano 5 saniyede bir otomatik güncellenir.
+                </Text>
+                {directionOptions.length > 1 ? (
+                  <Pressable
+                    onPress={openDirectionChooser}
+                    style={({ pressed }) => [styles.emptyAction, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Başka yön seç"
+                  >
+                    <Text style={styles.emptyActionText}>Başka yön seç</Text>
+                  </Pressable>
                 ) : null}
-              </>
+              </View>
             ) : (
               <SkeletonList count={3} />
             )}
           </ScrollView>
+            </>
+          )}
         </>
       )}
 
@@ -634,14 +867,14 @@ export default function NeredeScreen() {
                     onPress={() => pickStop(String(s.id))}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={`${s.name}${dist != null ? `, ${Math.round(dist)} metre` : ''}`}
+                    accessibilityLabel={`${s.fullName || s.name}${dist != null ? `, ${Math.round(dist)} metre` : ''}`}
                   >
                     <View style={styles.pickerIcon}>
                       <MapPin size={15} color={selected ? MINT_BRIGHT : MUTED} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.pickerName} numberOfLines={1}>
-                        {s.name}
+                        {s.fullName || s.name}
                       </Text>
                       {routeCodesOfStop.length > 0 ? (
                         <Text style={styles.pickerSub} numberOfLines={1}>
@@ -811,6 +1044,25 @@ const styles = StyleSheet.create({
     flexShrink: 0
   },
   changePillText: { color: TEXT, fontSize: 12, fontWeight: '700' },
+
+  // Yön seçimi
+  dirChooser: { gap: 10, paddingTop: 4 },
+  dirSub: { color: MUTED, fontSize: 12.5, lineHeight: 18 },
+  dirSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    paddingHorizontal: 12
+  },
+  dirSearchInput: { flex: 1, color: TEXT, fontSize: 14.5, paddingVertical: 0 },
+  dirCard: { marginTop: 8, minHeight: 64, paddingVertical: 10, paddingHorizontal: 12 },
+  dirBadge: { minWidth: 42, height: 38, borderRadius: 12 },
+  dirTitle: { color: TEXT, fontSize: 15.5, fontWeight: '800', lineHeight: 19, marginTop: 1 },
 
   // Canlı durum satırı
   statusRow: {
@@ -991,6 +1243,18 @@ const styles = StyleSheet.create({
     marginTop: 5,
     maxWidth: 280
   },
+  emptyAction: {
+    marginTop: 14,
+    minHeight: 42,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: PILL_BG,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  emptyActionText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
   routesBlock: { marginTop: 20, gap: 10, paddingHorizontal: 2 },
   routeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   routeChip: {

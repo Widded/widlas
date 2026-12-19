@@ -520,35 +520,48 @@ export default function App() {
     showToast(`"${toLocation.name || 'Hedef'}" kaydedildi.`, 'success');
   };
 
-  // Otobüs Nerede → "Araçları haritada göster": hattın tüm araçlarını haritada tut.
-  const handleShowVehicles = useCallback(({ code, color }) => {
+  // Otobüs Nerede → "Araçları haritada göster": hattın (varsa yalnız seçili yöndeki) araçlarını haritada tut.
+  const handleShowVehicles = useCallback(({ code, color, direction = null, dest = '' }) => {
     setBusLiveOpen(false);
-    setLiveVehicles({ code, color, vehicles: [], updatedAt: 0 });
+    setLiveVehicles({
+      code,
+      color,
+      direction: direction == null ? null : String(direction),
+      dest,
+      vehicles: [],
+      updatedAt: 0
+    });
   }, []);
 
-  // Katman açıkken 20 sn'de bir tüm yönlerin araçlarını yenile.
+  // Katman açıkken 5 sn'de bir seçili hattın/yönün araçlarını yenile.
   useEffect(() => {
     if (!liveVehicles?.code) return undefined;
     const line = etusLines[liveVehicles.code];
     if (!line) return undefined;
 
+    const dirIndexes = (line.directions || [])
+      .map((_, idx) => idx)
+      .filter(
+        (idx) => liveVehicles.direction == null || String(idx) === String(liveVehicles.direction)
+      );
     let cancelled = false;
     const load = async () => {
       if (document.visibilityState === 'hidden') return;
       try {
         const lists = await Promise.all(
-          (line.directions || []).map((_, idx) => getLineBuses({ code: line.code, direction: idx }))
+          dirIndexes.map((idx) => getLineBuses({ code: line.code, direction: idx }))
         );
         if (cancelled) return;
-        const vehicles = lists.flatMap((buses, idx) =>
-          (buses || [])
+        const vehicles = lists.flatMap((buses, listIdx) => {
+          const idx = dirIndexes[listIdx];
+          return (buses || [])
             .filter((b) => Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng)))
             .map((b) => ({
               lat: Number(b.lat),
               lon: Number(b.lng),
               dirLabel: String(line.directions[idx]?.headSign || '').split(' - ').pop()
-            }))
-        );
+            }));
+        });
         setLiveVehicles((prev) => (prev ? { ...prev, vehicles, updatedAt: Date.now() } : prev));
       } catch {
         // Canlı veri alınamadı: mevcut işaretler yerinde kalsın.
@@ -562,7 +575,7 @@ export default function App() {
       clearInterval(timer);
     };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveVehicles?.code]);
+  }, [liveVehicles?.code, liveVehicles?.direction]);
 
   // Konum izni daha önce verilmişse açılışta sessizce al; kart beklemesin.
   // İzin yoksa kullanıcıya karttaki "Yakınımdaki duraklar" düğmesi gösterilir.
@@ -814,7 +827,8 @@ export default function App() {
         <div className="map-select-banner">
           <Bus size={15} />
           <span>
-            {liveVehicles.code} · {liveVehicles.vehicles.length} araç canlı
+            {liveVehicles.code}
+            {liveVehicles.dest ? ` → ${liveVehicles.dest}` : ''} · {liveVehicles.vehicles.length} araç canlı
             {liveVehicles.updatedAt
               ? ` · ${new Date(liveVehicles.updatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`
               : ''}

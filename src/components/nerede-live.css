@@ -216,6 +216,69 @@
   flex-shrink: 0;
 }
 
+/* Yön seçimi */
+.nerede-dir-card {
+  margin-top: 8px;
+  min-height: 64px;
+  padding: 10px 12px;
+}
+
+.nerede-dir-card .nerede-badge {
+  min-width: 42px;
+  height: 38px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.nerede-dir-card .nerede-stop-name { font-size: 15.5px; line-height: 19px; }
+.nerede-dir-card .nerede-stop-sub { font-size: 11.5px; }
+
+.nerede-dir-chooser { display: flex; flex-direction: column; }
+.nerede-dir-head { padding: 2px 2px 10px; }
+
+.nerede-dir-sub {
+  margin: 5px 0 0;
+  color: #93A39D;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.nerede-dir-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 12px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.045);
+  color: #93A39D;
+}
+
+.nerede-dir-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: #F4F8F6;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.nerede-dir-search input::placeholder { color: #93A39D; }
+
+.nerede-dir-search button {
+  border: none;
+  background: none;
+  color: #93A39D;
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  cursor: pointer;
+}
+
 /* Durum satırı */
 .nerede-status-row {
   display: flex;
@@ -525,6 +588,13 @@
   font-size: 12.5px;
   line-height: 1.45;
   max-width: 280px;
+}
+
+.nerede-empty .nerede-secondary-btn {
+  margin-top: 14px;
+  width: auto;
+  min-width: 180px;
+  padding: 0 18px;
 }
 
 .nerede-routes {

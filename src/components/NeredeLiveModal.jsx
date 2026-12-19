@@ -14,17 +14,9 @@ import {
 } from 'lucide-react';
 import { etusLines, allStopsDB } from '../data/db';
 import { getLineColor, getLineInk } from '../lib/lineColors';
-import { getNearestBus } from '../services/kentkart';
+import { arrivalTimesForStop, haversineMeters, mergeOfficialEta } from '../lib/liveEta';
+import { getLineBuses, getNearestBus } from '../services/kentkart';
 import './nerede-live.css';
-
-const haversine = (lat1, lon1, lat2, lon2) => {
-  const R = 6371000;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
 
 const fmtDistance = (m) => {
   if (m == null || !Number.isFinite(m)) return '';
@@ -58,10 +50,51 @@ const destOf = (headSign) => {
   return parts.length > 1 ? parts[parts.length - 1] : String(headSign || '');
 };
 
+const formatHeadSign = (headSign) =>
+  String(headSign || '')
+    .split(' - ')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' → ');
+
 const stopsTextOf = (stopDiff) => {
   if (stopDiff == null) return '';
   if (stopDiff <= 0) return 'Durakta';
   return `${stopDiff} durak ötede`;
+};
+
+const lineSortValue = (code) => {
+  const n = parseInt(code, 10);
+  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+};
+
+// Durakta duran tüm hat+yön çiftleri (aynı durak ID'si iki yöne de hizmet edebilir).
+const directionsForStop = (stop) => {
+  if (!stop?.id) return [];
+  const stopId = String(stop.id);
+  const list = [];
+  Object.values(etusLines).forEach((line) => {
+    (line.directions || []).forEach((dir, idx) => {
+      const ids = dir.stopIds || [];
+      if (!ids.some((sid) => String(sid) === stopId)) return;
+      const headSign = dir.headSign || '';
+      list.push({
+        key: `${line.code}_${idx}`,
+        code: line.code,
+        direction: String(idx),
+        dirIdx: idx,
+        dest: destOf(headSign) || `Hat ${line.code}`,
+        headSignText: formatHeadSign(headSign),
+        color: getLineColor(line.code, line.color)
+      });
+    });
+  });
+  return list.sort(
+    (a, b) =>
+      lineSortValue(a.code) - lineSortValue(b.code) ||
+      a.code.localeCompare(b.code, 'tr') ||
+      a.dirIdx - b.dirIdx
+  );
 };
 
 const ALL_STOPS = Object.values(allStopsDB).filter(
@@ -72,7 +105,7 @@ const findNearestStop = (pos) => {
   if (!pos) return null;
   let best = null;
   ALL_STOPS.forEach((stop) => {
-    const distance = haversine(pos.lat, pos.lon, stop.lat, stop.lon);
+    const distance = haversineMeters(pos.lat, pos.lon, stop.lat, stop.lon);
     if (!best || distance < best.distance) best = { stop, distance };
   });
   return best;
@@ -93,6 +126,8 @@ export default function NeredeLiveModal({
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [selectedStopId, setSelectedStopId] = useState(null);
+  const [chosenDir, setChosenDir] = useState(null); // { stopId, key }
+  const [dirQuery, setDirQuery] = useState('');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -100,7 +135,7 @@ export default function NeredeLiveModal({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [stopQuery, setStopQuery] = useState('');
   const silentInFlightRef = useRef(false);
-  const activeStopIdRef = useRef(null);
+  const activeLoadKeyRef = useRef(null);
 
   useEffect(() => {
     if (userLocation?.lat && userLocation?.lon) {
@@ -114,8 +149,28 @@ export default function NeredeLiveModal({
     [position]
   );
   const stop = selectedStopId ? allStopsDB[selectedStopId] : autoStop?.stop || null;
+  const stopIdStr = stop?.id != null ? String(stop.id) : null;
   const stopDistance =
-    stop && position ? haversine(position.lat, position.lon, stop.lat, stop.lon) : null;
+    stop && position ? haversineMeters(position.lat, position.lon, stop.lat, stop.lon) : null;
+
+  const directionOptions = useMemo(() => directionsForStop(stop), [stop]);
+  const selectedDir = useMemo(() => {
+    if (!stopIdStr) return null;
+    const match =
+      chosenDir && chosenDir.stopId === stopIdStr
+        ? directionOptions.find((opt) => opt.key === chosenDir.key)
+        : null;
+    if (match) return match;
+    return directionOptions.length === 1 ? directionOptions[0] : null;
+  }, [chosenDir, directionOptions, stopIdStr]);
+
+  const filteredDirs = useMemo(() => {
+    const q = normalize(dirQuery.trim());
+    if (!q) return directionOptions;
+    return directionOptions.filter((opt) =>
+      normalize(`${opt.code} ${opt.dest} ${opt.headSignText}`).includes(q)
+    );
+  }, [directionOptions, dirQuery]);
 
   const requestLocation = useCallback(() => {
     if (!window.isSecureContext) {
@@ -145,77 +200,122 @@ export default function NeredeLiveModal({
     );
   }, []);
 
-  const loadStop = useCallback(async (targetStop, { silent = false, soft = false } = {}) => {
-    if (!targetStop) return;
-    const targetId = String(targetStop.id);
-    if (silent) {
-      if (silentInFlightRef.current) return;
-      silentInFlightRef.current = true;
-    } else {
-      setLoading(true);
-      setError('');
-      if (!soft) {
-        setRows([]);
-        setUpdatedAt(null);
+  const loadDirection = useCallback(
+    async (targetStop, targetDir, { silent = false, soft = false } = {}) => {
+      if (!targetStop || !targetDir) return;
+      const key = `${targetStop.id}_${targetDir.key}`;
+      const dirIdx = Number(targetDir.direction);
+      if (silent) {
+        if (silentInFlightRef.current) return;
+        silentInFlightRef.current = true;
+      } else {
+        setLoading(true);
+        setError('');
+        if (!soft) {
+          setRows([]);
+          setUpdatedAt(null);
+        }
       }
-    }
 
-    try {
-      const json = await getNearestBus({
-        stopId: targetStop.id,
-        lat: targetStop.lat,
-        lng: targetStop.lon
-      });
-      if (activeStopIdRef.current !== targetId) return;
+      try {
+        const line = etusLines[targetDir.code];
+        const dirData = line?.directions?.[dirIdx];
+        if (!line || !dirData) throw new Error('no-direction');
 
-      const parsed = [];
-      (json?.busList || []).forEach((bus, idx) => {
-        const code = String(bus.displayRouteCode || '').trim();
-        const etaRaw = Number(bus.timeDiff);
-        if (!code || !Number.isFinite(etaRaw) || etaRaw < 0) return;
-        const stopDiffRaw = Number(bus.stopDiff);
-        const stopDiff =
-          Number.isFinite(stopDiffRaw) && stopDiffRaw >= 0 ? Math.round(stopDiffRaw) : null;
-        const head = bus.headSign || bus.displayName || '';
-        parsed.push({
-          key: `${code}_${bus.direction}_${bus.busId || idx}`,
-          code,
-          direction: String(bus.direction ?? '0'),
-          dest: destOf(head) || `Hat ${code}`,
-          eta: Math.max(0, Math.round(etaRaw)),
-          stopDiff,
-          plate: String(bus.plate || bus.plateNumber || '').trim()
+        const [lineResult, nearResult] = await Promise.all([
+          getLineBuses({ code: targetDir.code, direction: dirIdx })
+            .then((value) => ({ value }))
+            .catch((error) => ({ error })),
+          getNearestBus({
+            stopId: targetStop.id,
+            lat: targetStop.lat,
+            lng: targetStop.lon
+          })
+            .then((value) => ({ value }))
+            .catch((error) => ({ error }))
+        ]);
+        if (activeLoadKeyRef.current !== key) return;
+        if (lineResult.error && nearResult.error) throw lineResult.error;
+
+        const lineBuses = Array.isArray(lineResult.value) ? lineResult.value : [];
+        const nearestBuses = Array.isArray(nearResult.value?.busList)
+          ? nearResult.value.busList
+          : [];
+        const merged = mergeOfficialEta(lineBuses, nearestBuses, targetDir.code, dirIdx);
+        const arrivals = arrivalTimesForStop({
+          buses: merged,
+          path: dirData.path,
+          targetStop,
+          stopCount: dirData.stopIds?.length || 20
         });
-      });
-      parsed.sort(
-        (a, b) =>
-          a.eta - b.eta ||
-          (a.stopDiff ?? 99) - (b.stopDiff ?? 99) ||
-          a.code.localeCompare(b.code, 'tr')
-      );
 
-      setRows(parsed);
-      setUpdatedAt(Date.now());
-      setError('');
-    } catch (e) {
-      if (!silent && activeStopIdRef.current === targetId) {
-        setError(
-          e?.message === 'signer-unavailable'
-            ? 'Canlı veri motoru yüklenemedi. Sayfayı yenileyip tekrar dene.'
-            : 'Canlı veri alınamadı. İnternetini kontrol edip tekrar dene.'
+        // Güzergâh listesinde görünmeyen ama resmi nearest/bus'ta olan araçları da ekle.
+        const linePlates = new Set(
+          lineBuses.map((bus) => String(bus.plateNumber || bus.plate || '').trim()).filter(Boolean)
         );
-      }
-    } finally {
-      if (silent) silentInFlightRef.current = false;
-      else setLoading(false);
-    }
-  }, []);
+        const officialOnly = [];
+        nearestBuses.forEach((bus, idx) => {
+          if (String(bus.displayRouteCode) !== String(targetDir.code)) return;
+          if (String(bus.direction) !== String(dirIdx)) return;
+          const etaRaw = Number(bus.timeDiff);
+          if (!Number.isFinite(etaRaw) || etaRaw < 0) return;
+          const plate = String(bus.plate || bus.plateNumber || '').trim();
+          if (plate && linePlates.has(plate)) return;
+          const stopDiffRaw = Number(bus.stopDiff);
+          officialOnly.push({
+            ...bus,
+            busId: bus.busId || `official_${idx}`,
+            plateNumber: plate,
+            eta: Math.max(0, Math.round(etaRaw)),
+            stopsLeft:
+              Number.isFinite(stopDiffRaw) && stopDiffRaw >= 0 ? Math.round(stopDiffRaw) : null
+          });
+        });
 
-  // Modal kapanınca seçili durağı ve listeyi sıfırla.
+        const parsed = [...arrivals, ...officialOnly]
+          .map((bus, idx) => {
+            const etaRaw = Number(bus.eta);
+            if (!Number.isFinite(etaRaw)) return null;
+            const stopsRaw = Number(bus.stopsLeft ?? bus.stopDiff);
+            return {
+              key: `${targetDir.code}_${targetDir.direction}_${
+                bus.busId || bus.plateNumber || bus.plate || idx
+              }`,
+              plate: String(bus.plateNumber || bus.plate || '').trim(),
+              eta: Math.max(0, Math.round(etaRaw)),
+              stopDiff:
+                Number.isFinite(stopsRaw) && stopsRaw >= 0 ? Math.round(stopsRaw) : null
+            };
+          })
+          .filter(Boolean);
+        parsed.sort((a, b) => a.eta - b.eta || (a.stopDiff ?? 99) - (b.stopDiff ?? 99));
+
+        setRows(parsed);
+        setUpdatedAt(Date.now());
+        setError('');
+      } catch (e) {
+        if (!silent && activeLoadKeyRef.current === key) {
+          setError(
+            e?.message === 'signer-unavailable'
+              ? 'Canlı veri motoru yüklenemedi. Sayfayı yenileyip tekrar dene.'
+              : 'Canlı veri alınamadı. İnternetini kontrol edip tekrar dene.'
+          );
+        }
+      } finally {
+        if (silent) silentInFlightRef.current = false;
+        else setLoading(false);
+      }
+    },
+    []
+  );
+
+  // Modal kapanınca seçili durak/yön ve listeyi sıfırla.
   useEffect(() => {
     if (!isOpen) {
       // oxlint-disable-next-line react/set-state-in-effect
       setSelectedStopId(null);
+      setChosenDir(null);
+      setDirQuery('');
       setRows([]);
       setUpdatedAt(null);
       setLoading(false);
@@ -225,15 +325,17 @@ export default function NeredeLiveModal({
     }
   }, [isOpen]);
 
-  // Durak seçiliyken 5 saniyede bir yaklaşan araçları yenile.
+  // Seçili durak + yön için 5 saniyede bir yaklaşan araçları yenile.
   useEffect(() => {
-    activeStopIdRef.current = isOpen && stop?.id != null ? String(stop.id) : null;
-    if (!isOpen || !stop) return undefined;
+    const key =
+      isOpen && stop && selectedDir ? `${stop.id}_${selectedDir.key}` : null;
+    activeLoadKeyRef.current = key;
+    if (!key) return undefined;
     // oxlint-disable-next-line react/set-state-in-effect
-    loadStop(stop);
-    const timer = setInterval(() => loadStop(stop, { silent: true }), 5000);
+    loadDirection(stop, selectedDir);
+    const timer = setInterval(() => loadDirection(stop, selectedDir, { silent: true }), 5000);
     return () => clearInterval(timer);
-  }, [isOpen, stop, loadStop]);
+  }, [isOpen, stop, selectedDir, loadDirection]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -258,7 +360,7 @@ export default function NeredeLiveModal({
     return list
       .map((s) => ({
         stop: s,
-        dist: position ? haversine(position.lat, position.lon, s.lat, s.lon) : null
+        dist: position ? haversineMeters(position.lat, position.lon, s.lat, s.lon) : null
       }))
       .sort((a, b) => {
         if (q) {
@@ -285,8 +387,18 @@ export default function NeredeLiveModal({
     setStopQuery('');
   };
 
+  const resetBoard = () => {
+    setRows([]);
+    setUpdatedAt(null);
+    setLoading(false);
+    setError('');
+  };
+
   const pickStop = (id) => {
     setSelectedStopId(id == null ? null : String(id));
+    setChosenDir(null);
+    setDirQuery('');
+    resetBoard();
     setPickerOpen(false);
     setStopQuery('');
   };
@@ -300,11 +412,27 @@ export default function NeredeLiveModal({
     pickStop(null);
   };
 
-  const openLiveForRow = (row) => {
-    if (!row?.code) return;
+  const pickDirection = (opt) => {
+    if (!stop) return;
+    setChosenDir({ stopId: String(stop.id), key: opt.key });
+    setDirQuery('');
+    resetBoard();
+  };
+
+  const openDirectionChooser = () => {
+    if (!stop || directionOptions.length <= 1) return;
+    setChosenDir(null);
+    setDirQuery('');
+    resetBoard();
+  };
+
+  const openLiveForSelected = () => {
+    if (!selectedDir) return;
     onShowLiveVehicles?.({
-      code: row.code,
-      color: getLineColor(row.code, etusLines[row.code]?.color)
+      code: selectedDir.code,
+      color: selectedDir.color,
+      direction: selectedDir.direction,
+      dest: selectedDir.dest
     });
   };
 
@@ -313,7 +441,6 @@ export default function NeredeLiveModal({
   const hero = rows[0] || null;
   const others = rows.slice(1);
   const initialLoading = loading && updatedAt == null && !error;
-  const routeCodes = stop ? [...new Set(stop.routes || [])] : [];
   const statusTime = updatedAt
     ? `· ${fmtTime(updatedAt)}`
     : error
@@ -405,193 +532,284 @@ export default function NeredeLiveModal({
                 <span className="nerede-change-pill">Değiştir</span>
               </button>
 
-              <div className="nerede-status-row">
-                <span className="nerede-live-dot" aria-hidden="true" />
-                <span className="nerede-status-label">Canlı</span>
-                <span className="nerede-status-time" aria-live="polite">{statusTime}</span>
-                <button
-                  type="button"
-                  className="nerede-refresh-btn"
-                  onClick={() => loadStop(stop, { soft: true })}
-                  disabled={loading}
-                  aria-label="Yaklaşan araçları yenile"
-                >
-                  <RefreshCw size={14} className={loading ? 'nerede-spin' : ''} />
-                  Yenile
-                </button>
-              </div>
-
-              {error && updatedAt != null && (
-                <div className="nerede-inline-error" role="status">{error}</div>
-              )}
-
-              <div className="nerede-scroll">
-                {initialLoading ? (
-                  <div className="nerede-skeleton" role="status" aria-label="Otobüsler getiriliyor">
-                    {[0, 1, 2].map((i) => (
-                      <div className="nerede-sk-row" key={i}>
-                        <span className="nerede-sk-badge" />
-                        <span className="nerede-sk-main">
-                          <span className="nerede-sk-line" />
-                          <span className="nerede-sk-line short" />
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : error && updatedAt == null ? (
-                  <div className="nerede-state" role="alert">
-                    <span>{error}</span>
-                    <button
-                      type="button"
-                      className="nerede-retry-btn"
-                      onClick={() => loadStop(stop)}
-                    >
-                      Tekrar dene
-                    </button>
-                  </div>
-                ) : hero ? (
-                  <>
-                    <div className="nerede-hero-card">
-                      <div className="nerede-hero-top">
-                        <span
-                          className="nerede-badge-lg"
-                          style={{
-                            backgroundColor: getLineColor(hero.code, etusLines[hero.code]?.color),
-                            color: getLineInk(getLineColor(hero.code, etusLines[hero.code]?.color))
-                          }}
-                        >
-                          {hero.code}
-                        </span>
-                        <div className="nerede-hero-main">
-                          <span className="nerede-hero-eyebrow">Yaklaşan İlk Araç</span>
-                          <div className="nerede-hero-dest">{hero.dest}</div>
-                        </div>
-                        <div className="nerede-hero-eta">
-                          <b>{hero.eta <= 0 ? '<1' : hero.eta}</b>
-                          <span>dk</span>
-                        </div>
-                      </div>
-
-                      <div className="nerede-hero-info">
-                        <span className="nerede-hero-stops">
-                          <Bus size={14} />
-                          <span>{stopsTextOf(hero.stopDiff) || 'Yaklaşıyor'}</span>
-                        </span>
-                        {hero.plate && <span className="nerede-hero-plate">{hero.plate}</span>}
-                      </div>
-
-                      <div className="nerede-hero-divider" />
-
-                      <button
-                        type="button"
-                        className="nerede-map-btn"
-                        onClick={() => openLiveForRow(hero)}
-                        aria-label={`${hero.code} ${hero.dest}. Canlı haritada gör`}
-                      >
-                        <LocateFixed size={16} />
-                        <span>Canlı haritada gör</span>
-                        <ChevronRight size={17} />
-                      </button>
-                    </div>
-
-                    {others.length > 0 && (
-                      <div className="nerede-others">
-                        <div className="nerede-section-head">
-                          <span className="nerede-section-title">Sıradaki Araçlar</span>
-                          <span className="nerede-count">{others.length}</span>
-                        </div>
-                        <div className="nerede-list">
-                          {others.map((row) => {
-                            const color = getLineColor(row.code, etusLines[row.code]?.color);
-                            return (
-                              <button
-                                type="button"
-                                key={row.key}
-                                className="nerede-row"
-                                onClick={() => openLiveForRow(row)}
-                                aria-label={`${row.code} ${row.dest}, ${
-                                  row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
-                                }. Canlı haritada gör`}
-                              >
-                                <span
-                                  className="nerede-badge"
-                                  style={{ backgroundColor: color, color: getLineInk(color) }}
-                                >
-                                  {row.code}
-                                </span>
-                                <span className="nerede-row-main">
-                                  <span className="nerede-row-dest">{row.dest}</span>
-                                  <span className="nerede-row-sub">
-                                    {[stopsTextOf(row.stopDiff), row.plate]
-                                      .filter(Boolean)
-                                      .join(' · ') || 'Yaklaşıyor'}
-                                  </span>
-                                </span>
-                                <span className="nerede-eta-pill">
-                                  {row.eta <= 0 ? '<1' : row.eta} dk
-                                </span>
-                                <ChevronRight size={16} aria-hidden="true" />
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ) : updatedAt != null ? (
-                  <>
-                    <div className="nerede-empty">
-                      <span className="nerede-empty-icon">
-                        <Bus size={22} />
-                      </span>
-                      <h3>Yaklaşan araç yok</h3>
-                      <p>
-                        Bu durağa yaklaşan canlı otobüs görünmüyor. Pano 5 saniyede bir otomatik
-                        güncellenir.
+              {!selectedDir ? (
+                <div className="nerede-scroll">
+                  <div className="nerede-dir-chooser">
+                    <div className="nerede-dir-head">
+                      <span className="nerede-section-title">Yön Seç</span>
+                      <p className="nerede-dir-sub">
+                        {stop.name} durağından hangi hatta, hangi yöne gideceksin?
                       </p>
                     </div>
-                    {routeCodes.length > 0 && (
-                      <div className="nerede-routes">
-                        <span className="nerede-section-title">Bu Duraktan Geçen Hatlar</span>
-                        <div className="nerede-route-chips">
-                          {routeCodes.map((code) => {
-                            const color = getLineColor(code, etusLines[code]?.color);
-                            return (
-                              <button
-                                type="button"
-                                key={code}
-                                className="nerede-route-chip"
-                                onClick={() => openLiveForRow({ code })}
-                                aria-label={`${code} hattını canlı haritada gör`}
-                              >
-                                <span
-                                  className="nerede-badge"
-                                  style={{ backgroundColor: color, color: getLineInk(color) }}
-                                >
-                                  {code}
-                                </span>
-                                Canlı haritada gör
-                              </button>
-                            );
-                          })}
-                        </div>
+                    <div className="nerede-dir-search">
+                      <Search size={16} />
+                      <input
+                        type="text"
+                        value={dirQuery}
+                        onChange={(e) => setDirQuery(e.target.value)}
+                        placeholder="Hat veya yön ara…"
+                        aria-label="Yön ara"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                      />
+                      {dirQuery.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDirQuery('')}
+                          aria-label="Aramayı temizle"
+                        >
+                          <X size={15} />
+                        </button>
+                      )}
+                    </div>
+                    {filteredDirs.length > 0 ? (
+                      <div className="nerede-list">
+                        {filteredDirs.map((opt) => (
+                          <button
+                            type="button"
+                            key={opt.key}
+                            className="nerede-row nerede-dir-row"
+                            onClick={() => pickDirection(opt)}
+                            aria-label={`${opt.code} ${opt.dest} yönü`}
+                          >
+                            <span
+                              className="nerede-badge"
+                              style={{ backgroundColor: opt.color, color: getLineInk(opt.color) }}
+                            >
+                              {opt.code}
+                            </span>
+                            <span className="nerede-row-main">
+                              <span className="nerede-row-dest">{opt.dest} yönü</span>
+                              {opt.headSignText ? (
+                                <span className="nerede-row-sub">{opt.headSignText}</span>
+                              ) : null}
+                            </span>
+                            <ChevronRight size={16} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="nerede-empty">
+                        <span className="nerede-empty-icon">
+                          <Search size={20} />
+                        </span>
+                        <h3>Yön bulunamadı</h3>
+                        <p>“{dirQuery}” aramasına uyan bir hat veya yön yok.</p>
                       </div>
                     )}
-                  </>
-                ) : (
-                  <div className="nerede-skeleton" role="status" aria-label="Otobüsler getiriliyor">
-                    {[0, 1, 2].map((i) => (
-                      <div className="nerede-sk-row" key={i}>
-                        <span className="nerede-sk-badge" />
-                        <span className="nerede-sk-main">
-                          <span className="nerede-sk-line" />
-                          <span className="nerede-sk-line short" />
-                        </span>
-                      </div>
-                    ))}
                   </div>
-                )}
-              </div>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="nerede-stop-card nerede-dir-card"
+                    onClick={openDirectionChooser}
+                    aria-label={`Yön: ${selectedDir.code} ${selectedDir.dest} yönü${
+                      directionOptions.length > 1 ? '. Yön değiştir' : ''
+                    }`}
+                  >
+                    <span
+                      className="nerede-badge"
+                      style={{
+                        backgroundColor: selectedDir.color,
+                        color: getLineInk(selectedDir.color)
+                      }}
+                    >
+                      {selectedDir.code}
+                    </span>
+                    <span className="nerede-stop-main">
+                      <span className="nerede-stop-eyebrow">Yön</span>
+                      <span className="nerede-stop-name">{selectedDir.dest} yönü</span>
+                      {selectedDir.headSignText ? (
+                        <span className="nerede-stop-sub">{selectedDir.headSignText}</span>
+                      ) : null}
+                    </span>
+                    <span className="nerede-change-pill">
+                      {directionOptions.length > 1 ? 'Değiştir' : 'Tek yön'}
+                    </span>
+                  </button>
+
+                  <div className="nerede-status-row">
+                    <span className="nerede-live-dot" aria-hidden="true" />
+                    <span className="nerede-status-label">Canlı</span>
+                    <span className="nerede-status-time" aria-live="polite">{statusTime}</span>
+                    <button
+                      type="button"
+                      className="nerede-refresh-btn"
+                      onClick={() => loadDirection(stop, selectedDir, { soft: true })}
+                      disabled={loading}
+                      aria-label="Yaklaşan araçları yenile"
+                    >
+                      <RefreshCw size={14} className={loading ? 'nerede-spin' : ''} />
+                      Yenile
+                    </button>
+                  </div>
+
+                  {error && updatedAt != null && (
+                    <div className="nerede-inline-error" role="status">{error}</div>
+                  )}
+
+                  <div className="nerede-scroll">
+                    {initialLoading ? (
+                      <div
+                        className="nerede-skeleton"
+                        role="status"
+                        aria-label="Otobüsler getiriliyor"
+                      >
+                        {[0, 1, 2].map((i) => (
+                          <div className="nerede-sk-row" key={i}>
+                            <span className="nerede-sk-badge" />
+                            <span className="nerede-sk-main">
+                              <span className="nerede-sk-line" />
+                              <span className="nerede-sk-line short" />
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : error && updatedAt == null ? (
+                      <div className="nerede-state" role="alert">
+                        <span>{error}</span>
+                        <button
+                          type="button"
+                          className="nerede-retry-btn"
+                          onClick={() => loadDirection(stop, selectedDir)}
+                        >
+                          Tekrar dene
+                        </button>
+                      </div>
+                    ) : hero ? (
+                      <>
+                        <div className="nerede-hero-card">
+                          <div className="nerede-hero-top">
+                            <span
+                              className="nerede-badge-lg"
+                              style={{
+                                backgroundColor: selectedDir.color,
+                                color: getLineInk(selectedDir.color)
+                              }}
+                            >
+                              {selectedDir.code}
+                            </span>
+                            <div className="nerede-hero-main">
+                              <span className="nerede-hero-eyebrow">Yaklaşan İlk Araç</span>
+                              <div className="nerede-hero-dest">{selectedDir.dest}</div>
+                            </div>
+                            <div className="nerede-hero-eta">
+                              <b>{hero.eta <= 0 ? '<1' : hero.eta}</b>
+                              <span>dk</span>
+                            </div>
+                          </div>
+
+                          <div className="nerede-hero-info">
+                            <span className="nerede-hero-stops">
+                              <Bus size={14} />
+                              <span>{stopsTextOf(hero.stopDiff) || 'Yaklaşıyor'}</span>
+                            </span>
+                            {hero.plate && <span className="nerede-hero-plate">{hero.plate}</span>}
+                          </div>
+
+                          <div className="nerede-hero-divider" />
+
+                          <button
+                            type="button"
+                            className="nerede-map-btn"
+                            onClick={openLiveForSelected}
+                            aria-label={`${selectedDir.code} ${selectedDir.dest} yönü. Canlı haritada gör`}
+                          >
+                            <LocateFixed size={16} />
+                            <span>Canlı haritada gör</span>
+                            <ChevronRight size={17} />
+                          </button>
+                        </div>
+
+                        {others.length > 0 && (
+                          <div className="nerede-others">
+                            <div className="nerede-section-head">
+                              <span className="nerede-section-title">Sıradaki Araçlar</span>
+                              <span className="nerede-count">{others.length}</span>
+                            </div>
+                            <div className="nerede-list">
+                              {others.map((row) => (
+                                <button
+                                  type="button"
+                                  key={row.key}
+                                  className="nerede-row"
+                                  onClick={openLiveForSelected}
+                                  aria-label={`${selectedDir.code} ${
+                                    selectedDir.dest
+                                  } yönü, ${
+                                    row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
+                                  }. Canlı haritada gör`}
+                                >
+                                  <span
+                                    className="nerede-badge"
+                                    style={{
+                                      backgroundColor: selectedDir.color,
+                                      color: getLineInk(selectedDir.color)
+                                    }}
+                                  >
+                                    {selectedDir.code}
+                                  </span>
+                                  <span className="nerede-row-main">
+                                    <span className="nerede-row-dest">{selectedDir.dest}</span>
+                                    <span className="nerede-row-sub">
+                                      {[stopsTextOf(row.stopDiff), row.plate]
+                                        .filter(Boolean)
+                                        .join(' · ') || 'Yaklaşıyor'}
+                                    </span>
+                                  </span>
+                                  <span className="nerede-eta-pill">
+                                    {row.eta <= 0 ? '<1' : row.eta} dk
+                                  </span>
+                                  <ChevronRight size={16} aria-hidden="true" />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : updatedAt != null ? (
+                      <div className="nerede-empty">
+                        <span className="nerede-empty-icon">
+                          <Bus size={22} />
+                        </span>
+                        <h3>Yaklaşan araç yok</h3>
+                        <p>
+                          {selectedDir.code} hattının {selectedDir.dest} yönünde bu durağa
+                          yaklaşan canlı otobüs görünmüyor. Pano 5 saniyede bir otomatik
+                          güncellenir.
+                        </p>
+                        {directionOptions.length > 1 && (
+                          <button
+                            type="button"
+                            className="nerede-secondary-btn"
+                            onClick={openDirectionChooser}
+                          >
+                            Başka yön seç
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        className="nerede-skeleton"
+                        role="status"
+                        aria-label="Otobüsler getiriliyor"
+                      >
+                        {[0, 1, 2].map((i) => (
+                          <div className="nerede-sk-row" key={i}>
+                            <span className="nerede-sk-badge" />
+                            <span className="nerede-sk-main">
+                              <span className="nerede-sk-line" />
+                              <span className="nerede-sk-line short" />
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -672,13 +890,17 @@ export default function NeredeLiveModal({
                     key={pickerStop.id}
                     className={`nerede-picker-row ${selected ? 'active' : ''}`}
                     onClick={() => pickStop(pickerStop.id)}
-                    aria-label={`${pickerStop.name}${dist != null ? `, ${Math.round(dist)} metre` : ''}`}
+                    aria-label={`${pickerStop.fullName || pickerStop.name}${
+                      dist != null ? `, ${Math.round(dist)} metre` : ''
+                    }`}
                   >
                     <span className={`nerede-picker-icon ${selected ? 'selected' : ''}`}>
                       <MapPin size={15} />
                     </span>
                     <span className="nerede-picker-main">
-                      <span className="nerede-picker-name">{pickerStop.name}</span>
+                      <span className="nerede-picker-name">
+                        {pickerStop.fullName || pickerStop.name}
+                      </span>
                       {codes.length > 0 && (
                         <span className="nerede-picker-sub">{codes.join(' · ')}</span>
                       )}
