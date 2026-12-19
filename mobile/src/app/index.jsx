@@ -439,25 +439,28 @@ export default function HomeScreen() {
       {routes && <RouteSheet bottomInset={insets.bottom} />}
 
       {!routes && (
+        <Pressable
+          style={[styles.locateFab, { bottom: insets.bottom + 72 }]}
+          onPress={async () => {
+            const loc = liveLocation || (await requestLocation());
+            if (!loc) return;
+            mapRef.current?.animateToRegion(
+              {
+                latitude: loc.lat,
+                longitude: loc.lon,
+                latitudeDelta: 0.02,
+                longitudeDelta: 0.02
+              },
+              500
+            );
+          }}
+        >
+          <Crosshair size={19} color={colors.text} />
+        </Pressable>
+      )}
+
+      {!routes && (
         <View style={[styles.bottomRow, { bottom: insets.bottom + 18 }]} pointerEvents="box-none">
-          <Pressable
-            style={styles.locateBtn}
-            onPress={async () => {
-              const loc = liveLocation || (await requestLocation());
-              if (!loc) return;
-              mapRef.current?.animateToRegion(
-                {
-                  latitude: loc.lat,
-                  longitude: loc.lon,
-                  latitudeDelta: 0.02,
-                  longitudeDelta: 0.02
-                },
-                500
-              );
-            }}
-          >
-            <Crosshair size={19} color={colors.text} />
-          </Pressable>
           <Pressable style={styles.mainNavBtn} onPress={() => router.push('/live')}>
             <Bus size={16} color={colors.text} />
             <Text style={styles.mainNavText} numberOfLines={1}>
@@ -627,7 +630,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8
   },
-  locateBtn: {
+  locateFab: {
+    position: 'absolute',
+    right: 14,
     width: 42,
     height: 42,
     borderRadius: 21,
@@ -640,7 +645,7 @@ const styles = StyleSheet.create({
   mainNavBtn: {
     flex: 1,
     height: 42,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(17, 21, 27, 0.94)',
     borderWidth: 1,
