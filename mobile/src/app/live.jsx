@@ -9,7 +9,7 @@ import {
   View
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
 import { Search, Bus, RefreshCw, ArrowLeftRight, ChevronRight } from 'lucide-react-native';
 
 import ScreenHeader from '../components/ScreenHeader';
@@ -18,7 +18,10 @@ import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines } from '../data/db';
 import { getLineBuses } from '../services/kentkart';
 import { getLineColor } from '../lib/lineColors';
+import { buildHeadingCone, coneRadiusForDelta } from '../lib/locationCone';
 import { mapProvider, mapCustomStyle } from '../lib/mapStyle';
+import useCompassHeading from '../hooks/useCompassHeading';
+import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 
 const normalize = (s) =>
@@ -47,8 +50,22 @@ export default function LiveScreen() {
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
   const [mapReady, setMapReady] = useState(false);
+  const [mapDelta, setMapDelta] = useState(0.06);
+  const { liveLocation } = useApp();
+  const compassHeading = useCompassHeading();
   const offline = useNetworkStatus();
   const mapRef = useRef(null);
+
+  const coneCoords = useMemo(() => {
+    if (!liveLocation) return [];
+    const heading = Number.isFinite(compassHeading) ? compassHeading : 0;
+    return buildHeadingCone(
+      liveLocation.lat,
+      liveLocation.lon,
+      heading,
+      coneRadiusForDelta(mapDelta)
+    );
+  }, [liveLocation, compassHeading, mapDelta]);
 
   const line = code ? etusLines[code] : null;
   const dir = line?.directions?.[dirIdx] || line?.directions?.[0];
@@ -188,7 +205,16 @@ export default function LiveScreen() {
           showsMyLocationButton={false}
           toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
+          onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
+          {coneCoords.length > 2 && (
+            <Polygon
+              coordinates={coneCoords}
+              fillColor="rgba(96, 165, 250, 0.22)"
+              strokeColor="rgba(96, 165, 250, 0.2)"
+              strokeWidth={1}
+            />
+          )}
           {pathCoords.length > 1 && (
             <>
               <Polyline
@@ -224,6 +250,17 @@ export default function LiveScreen() {
               </Marker>
             );
           })}
+          {liveLocation && (
+            <Marker
+              coordinate={{ latitude: liveLocation.lat, longitude: liveLocation.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View style={styles.userPuck}>
+                <View style={styles.userPuckInner} />
+              </View>
+            </Marker>
+          )}
         </MapView>
       </View>
 
@@ -376,6 +413,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: colors.white
+  },
+  userPuck: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(96,165,250,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  userPuckInner: {
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: colors.white,
+    borderWidth: 2,
+    borderColor: colors.surface
   },
   dirRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingTop: 10 },
   dirBtn: {

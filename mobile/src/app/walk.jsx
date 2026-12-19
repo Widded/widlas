@@ -7,29 +7,13 @@ import * as Location from 'expo-location';
 import { ChevronLeft, Navigation, MapPin } from 'lucide-react-native';
 
 import { getLineColor } from '../lib/lineColors';
+import { buildHeadingCone, coneRadiusForDelta } from '../lib/locationCone';
 import { bearingDegrees, distanceMeters, relativeArrowDegrees, walkingMinutes } from '../lib/walkGuidance';
 import { fetchWalkingPath } from '../services/api';
+import useCompassHeading from '../hooks/useCompassHeading';
 import { useApp } from '../state/AppContext';
 import { mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { colors } from '../theme';
-
-const destinationPoint = (lat, lon, distance, bearingDeg) => {
-  const R = 6371000;
-  const d = Number(distance) / R;
-  const brng = (Number(bearingDeg) * Math.PI) / 180;
-  const lat1 = (lat * Math.PI) / 180;
-  const lon1 = (lon * Math.PI) / 180;
-  const lat2 = Math.asin(
-    Math.sin(lat1) * Math.cos(d) + Math.cos(lat1) * Math.sin(d) * Math.cos(brng)
-  );
-  const lon2 =
-    lon1 +
-    Math.atan2(
-      Math.sin(brng) * Math.sin(d) * Math.cos(lat1),
-      Math.cos(d) - Math.sin(lat1) * Math.sin(lat2)
-    );
-  return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
-};
 
 export default function WalkScreen() {
   const params = useLocalSearchParams();
@@ -52,8 +36,9 @@ export default function WalkScreen() {
   );
   const [error, setError] = useState('');
   const [mapReady, setMapReady] = useState(false);
-  const [compassHeading, setCompassHeading] = useState(null);
+  const [mapDelta, setMapDelta] = useState(0.015);
   const [walkPath, setWalkPath] = useState([]);
+  const compassHeading = useCompassHeading();
   const mapRef = useRef(null);
   const fittedRef = useRef(false);
   const routeOriginRef = useRef(null);
@@ -130,26 +115,6 @@ export default function WalkScreen() {
     if (position) fitBoth(position);
   }, [position, fitBoth]);
 
-  // Pusula: ok, telefonun baktığı yöne göre dönsün
-  useEffect(() => {
-    let cancelled = false;
-    let sub = null;
-    Location.watchHeadingAsync((h) => {
-      if (cancelled) return;
-      const value = h.trueHeading >= 0 ? h.trueHeading : h.magHeading;
-      if (Number.isFinite(value) && value >= 0) setCompassHeading(value);
-    })
-      .then((subscription) => {
-        if (cancelled) subscription.remove();
-        else sub = subscription;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-      sub?.remove();
-    };
-  }, []);
-
   // Yürüyüş rotası: sokakları takip eden Mapbox yaya güzergâhı (35 m'de bir güncellenir).
   useEffect(() => {
     if (!position || !validStop) return;
@@ -172,20 +137,17 @@ export default function WalkScreen() {
   const arrow = position ? relativeArrowDegrees(bearing, heading) : 0;
   const arrived = distance != null && distance < 25;
 
-  // Konum noktasından cihazın baktığı yöne doğru yön konisi.
+  // Konum noktasından cihazın baktığı yöne doğru yön konisi (harita yakınlığına göre ölçekli).
   const coneCoords = useMemo(() => {
     if (!position) return [];
     const direction = Number.isFinite(heading) ? heading : Number.isFinite(bearing) ? bearing : 0;
-    const points = [{ latitude: position.lat, longitude: position.lon }];
-    const spread = 30;
-    const steps = 8;
-    for (let i = 0; i <= steps; i += 1) {
-      const angle = direction - spread + (2 * spread * i) / steps;
-      const [lat, lon] = destinationPoint(position.lat, position.lon, 32, angle);
-      points.push({ latitude: lat, longitude: lon });
-    }
-    return points;
-  }, [position, heading, bearing]);
+    return buildHeadingCone(
+      position.lat,
+      position.lon,
+      direction,
+      coneRadiusForDelta(mapDelta)
+    );
+  }, [position, heading, bearing, mapDelta]);
 
   return (
     <View style={styles.root}>
@@ -206,6 +168,7 @@ export default function WalkScreen() {
           showsMyLocationButton={false}
           toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
+          onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
           {position && (
             <>

@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
 import {
   Search,
   X,
@@ -27,6 +27,8 @@ import { getNearestBus } from '../services/kentkart';
 import { reverseGeocodeCoord } from '../services/api';
 import { getLineColor } from '../lib/lineColors';
 import { INITIAL_REGION, mapProvider, mapCustomStyle, mapType } from '../lib/mapStyle';
+import { buildHeadingCone, coneRadiusForDelta } from '../lib/locationCone';
+import useCompassHeading from '../hooks/useCompassHeading';
 import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
@@ -77,11 +79,24 @@ export default function HomeScreen() {
   const [pickTarget, setPickTarget] = useState(null);
   const [nearbyEta, setNearbyEta] = useState([]);
   const [mapReady, setMapReady] = useState(false);
+  const [mapDelta, setMapDelta] = useState(INITIAL_REGION.latitudeDelta);
+  const compassHeading = useCompassHeading();
   const offline = useNetworkStatus();
 
   const mapRef = useRef(null);
 
   const activeRoute = routes?.[selectedIdx] || null;
+
+  const coneCoords = useMemo(() => {
+    if (!liveLocation) return [];
+    const heading = Number.isFinite(compassHeading) ? compassHeading : 0;
+    return buildHeadingCone(
+      liveLocation.lat,
+      liveLocation.lon,
+      heading,
+      coneRadiusForDelta(mapDelta)
+    );
+  }, [liveLocation, compassHeading, mapDelta]);
 
   // Yakın duraklar (haritada işaretlenir, ilki kartta gösterilir)
   const nearbyStops = useMemo(() => {
@@ -240,7 +255,16 @@ export default function HomeScreen() {
         toolbarEnabled={false}
         onMapReady={() => setMapReady(true)}
         onPress={handleMapPress}
+        onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
       >
+        {coneCoords.length > 2 && (
+          <Polygon
+            coordinates={coneCoords}
+            fillColor="rgba(96, 165, 250, 0.22)"
+            strokeColor="rgba(96, 165, 250, 0.2)"
+            strokeWidth={1}
+          />
+        )}
         {walkStartLeg.length === 2 && (
           <Polyline
             coordinates={walkStartLeg}

@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import MapView, { Circle, Marker, Polyline } from 'react-native-maps';
+import MapView, { Circle, Marker, Polygon, Polyline } from 'react-native-maps';
 import { ChevronLeft, ArrowLeftRight } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { etusLines, allStopsDB } from '../../data/db';
 import { getLineColor } from '../../lib/lineColors';
+import { buildHeadingCone, coneRadiusForDelta } from '../../lib/locationCone';
 import { mapProvider, mapCustomStyle } from '../../lib/mapStyle';
+import useCompassHeading from '../../hooks/useCompassHeading';
+import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme';
 
 export default function LineDetailScreen() {
@@ -17,10 +20,24 @@ export default function LineDetailScreen() {
   const line = etusLines[String(code || '')];
   const [dirIdx, setDirIdx] = useState(0);
   const [mapReady, setMapReady] = useState(false);
+  const [mapDelta, setMapDelta] = useState(0.05);
+  const { liveLocation } = useApp();
+  const compassHeading = useCompassHeading();
   const mapRef = useRef(null);
 
   const dir = line?.directions?.[dirIdx] || line?.directions?.[0];
   const color = line ? getLineColor(line.code, line.color) : '#3B82F6';
+
+  const coneCoords = useMemo(() => {
+    if (!liveLocation) return [];
+    const heading = Number.isFinite(compassHeading) ? compassHeading : 0;
+    return buildHeadingCone(
+      liveLocation.lat,
+      liveLocation.lon,
+      heading,
+      coneRadiusForDelta(mapDelta)
+    );
+  }, [liveLocation, compassHeading, mapDelta]);
 
   const pathCoords = useMemo(
     () => (dir?.path || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
@@ -94,7 +111,16 @@ export default function LineDetailScreen() {
           showsMyLocationButton={false}
           toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
+          onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
+          {coneCoords.length > 2 && (
+            <Polygon
+              coordinates={coneCoords}
+              fillColor="rgba(96, 165, 250, 0.22)"
+              strokeColor="rgba(96, 165, 250, 0.2)"
+              strokeWidth={1}
+            />
+          )}
           {pathCoords.length > 1 && (
             <>
               <Polyline
@@ -133,6 +159,17 @@ export default function LineDetailScreen() {
                 strokeWidth={2}
               />
             )
+          )}
+          {liveLocation && (
+            <Marker
+              coordinate={{ latitude: liveLocation.lat, longitude: liveLocation.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View style={styles.userPuck}>
+                <View style={styles.userPuckInner} />
+              </View>
+            </Marker>
           )}
         </MapView>
       </View>
@@ -221,6 +258,22 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     backgroundColor: colors.surfaceElevated,
     borderWidth: 3
+  },
+  userPuck: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(96,165,250,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  userPuckInner: {
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: colors.white,
+    borderWidth: 2,
+    borderColor: colors.surface
   },
   dirRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingTop: 12 },
   dirBtn: {
