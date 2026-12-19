@@ -12,7 +12,7 @@ import {
   ArrowLeftRight
 } from 'lucide-react';
 import { etusLines, allStopsDB } from '../data/db';
-import { getLineColor } from '../lib/lineColors';
+import { getLineColor, getLineInk } from '../lib/lineColors';
 import './lines.css';
 
 const CORRIDORS = [
@@ -259,7 +259,12 @@ export default function LinesExplorerModal({
                     }}
                     aria-expanded={expanded}
                   >
-                    <span className="lines-code-badge">{line.code}</span>
+                    <span
+                      className="lines-code-badge"
+                      style={{ backgroundColor: color, color: getLineInk(color) }}
+                    >
+                      {line.code}
+                    </span>
                     <span className="lines-card-main">
                       <span className="lines-card-title">
                         {formatHeadSign(

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react-native';
 
 import { etusLines, allStopsDB } from '../data/db';
+import { getLineColor, getLineInk } from '../lib/lineColors';
 
 const BG = '#070D0B';
 const CARD = '#101817';
@@ -152,6 +153,7 @@ export default function LinesScreen() {
               const stopCount = dir?.stopIds?.length || 0;
               const dirCount = line.directions?.length || 1;
               const title = routeTitleOf(line);
+              const color = getLineColor(line.code, line.color);
               return (
                 <Pressable
                   key={line.code}
@@ -164,8 +166,10 @@ export default function LinesScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`${line.code} hattı, ${title}`}
                 >
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{line.code}</Text>
+                  <View style={[styles.badge, { backgroundColor: color }]}>
+                    <Text style={[styles.badgeText, { color: getLineInk(color) }]}>
+                      {line.code}
+                    </Text>
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.cardTitle} numberOfLines={1}>
@@ -281,12 +285,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#17211F',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
     flexShrink: 0
   },
-  badgeText: { color: MINT_BRIGHT, fontSize: 13.5, fontWeight: '800', letterSpacing: 0.1 },
+  badgeText: { fontSize: 13.5, fontWeight: '800', letterSpacing: 0.1 },
   cardTitle: { color: TEXT, fontSize: 15.5, fontWeight: '800', lineHeight: 20, letterSpacing: -0.1 },
   cardMeta: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 3 },
 
