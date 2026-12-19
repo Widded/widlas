@@ -19,6 +19,7 @@ import {
   Bus,
   ChevronRight,
   ArrowLeftRight,
+  Bookmark,
   Route as RouteIcon
 } from 'lucide-react-native';
 
@@ -439,24 +440,34 @@ export default function HomeScreen() {
       {routes && <RouteSheet bottomInset={insets.bottom} />}
 
       {!routes && (
-        <Pressable
-          style={[styles.locateFab, { bottom: insets.bottom + 72 }]}
-          onPress={async () => {
-            const loc = liveLocation || (await requestLocation());
-            if (!loc) return;
-            mapRef.current?.animateToRegion(
-              {
-                latitude: loc.lat,
-                longitude: loc.lon,
-                latitudeDelta: 0.02,
-                longitudeDelta: 0.02
-              },
-              500
-            );
-          }}
-        >
-          <Crosshair size={19} color={colors.text} />
-        </Pressable>
+        <>
+          <Pressable
+            style={[styles.fab, { bottom: insets.bottom + 122 }]}
+            onPress={() => router.push('/saved')}
+            accessibilityRole="button"
+            accessibilityLabel="Kaydedilenler"
+          >
+            <Bookmark size={18} color={colors.text} />
+          </Pressable>
+          <Pressable
+            style={[styles.fab, { bottom: insets.bottom + 72 }]}
+            onPress={async () => {
+              const loc = liveLocation || (await requestLocation());
+              if (!loc) return;
+              mapRef.current?.animateToRegion(
+                {
+                  latitude: loc.lat,
+                  longitude: loc.lon,
+                  latitudeDelta: 0.02,
+                  longitudeDelta: 0.02
+                },
+                500
+              );
+            }}
+          >
+            <Crosshair size={19} color={colors.text} />
+          </Pressable>
+        </>
       )}
 
       {!routes && (
@@ -630,7 +641,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8
   },
-  locateFab: {
+  fab: {
     position: 'absolute',
     right: 14,
     width: 42,
