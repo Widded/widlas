@@ -41,6 +41,29 @@ const destOf = (headSign) => {
   return parts.length > 1 ? parts[parts.length - 1] : (headSign || '');
 };
 
+// Hat rengi üzerine okunaklı (siyah/beyaz) yazı rengi seç.
+const relLuminance = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  const channel = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * channel((n >> 16) & 255) +
+    0.7152 * channel((n >> 8) & 255) +
+    0.0722 * channel(n & 255)
+  );
+};
+
+const inkFor = (hex) => {
+  const L = relLuminance(hex);
+  const white = 1.05 / (L + 0.05);
+  const dark = (L + 0.05) / (0.05 + 0.0035);
+  return dark >= white ? '#0A0D12' : '#FFFFFF';
+};
+
 const distanceTo = (position, stop) => {
   if (!position || !stop) return null;
   return haversine(position.lat, position.lon, stop.lat, stop.lon);
@@ -315,7 +338,7 @@ export default function StopLiveModal({ isOpen, onClose, userLocation }) {
 
   const liveRows = data?.rows?.filter((row) => row.eta != null) || [];
   const otherRows = data?.rows?.filter((row) => row.eta == null) || [];
-  const visibleOthers = showAll ? otherRows : otherRows.slice(0, 5);
+  const visibleOthers = showAll ? otherRows : otherRows.slice(0, 4);
 
   const filteredStops = (() => {
     const q = normalize(stopQuery);
@@ -330,38 +353,46 @@ export default function StopLiveModal({ isOpen, onClose, userLocation }) {
       });
   })();
 
-  const renderRow = (row) => (
-    <div
-      key={row.key}
-      className={`stop-live-row ${row.eta != null ? 'is-live' : ''}`}
-      style={{ '--line-color': row.color }}
-    >
-      <span className="stop-live-code">{row.code}</span>
-      <span className="stop-live-main">
-        <span className="stop-live-dest">
-          → {destOf(row.headSign)}
-          {row.role === 'origin' && <span className="stop-live-tag">kalkış</span>}
-          {row.role === 'terminus' && <span className="stop-live-tag">son durak</span>}
+  const renderRow = (row) => {
+    const dest = destOf(row.headSign) || `Hat ${row.code}`;
+    const busParts = [];
+    if (row.bus) {
+      const stopDiff = Number(row.bus.stopDiff);
+      if (Number.isFinite(stopDiff) && stopDiff > 0) busParts.push(`${stopDiff} durak`);
+      const plate = row.bus.plateNumber || row.bus.plate;
+      if (plate) busParts.push(plate);
+    }
+    const roleLabel = row.role === 'origin' ? 'Başlangıç' : row.role === 'terminus' ? 'Son durak' : null;
+    const stateLabel =
+      row.eta != null ? `${row.eta} dakika` : 'şu an canlı araç yok';
+
+    return (
+      <div
+        key={row.key}
+        className={`stop-live-row ${row.eta != null ? 'is-live' : ''}`}
+        style={{ '--line-color': row.color, '--line-ink': inkFor(row.color) }}
+        role="listitem"
+        aria-label={`${row.code} hattı, ${dest}, ${stateLabel}`}
+      >
+        <span className="stop-live-code">{row.code}</span>
+        <span className="stop-live-main">
+          <span className="stop-live-dest">
+            {dest}
+            {roleLabel && <span className="stop-live-tag">{roleLabel}</span>}
+          </span>
+          {busParts.length > 0 && <span className="stop-live-sub">{busParts.join(' · ')}</span>}
         </span>
-        <span className="stop-live-sub">
-          {row.bus
-            ? [
-                row.bus.stopDiff !== '' ? `${row.bus.stopDiff} durak` : null,
-                row.bus.plate || 'ETUS'
-              ].filter(Boolean).join(' · ')
-            : 'yaklaşan yok'}
-        </span>
-      </span>
-      <span className={`stop-live-eta ${row.eta != null ? '' : 'none'}`}>
         {row.eta != null ? (
-          <>
+          <span className="stop-live-eta">
             {row.eta}
             <small>dk</small>
-          </>
-        ) : '—'}
-      </span>
-    </div>
-  );
+          </span>
+        ) : (
+          <span className="stop-live-nolive">Canlı yok</span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="bus-live-backdrop" onClick={onClose}>
@@ -421,7 +452,8 @@ export default function StopLiveModal({ isOpen, onClose, userLocation }) {
         {(status === 'loading' || status === 'ready') && data && (
           <div className="stop-live-body">
             <div className="stop-live-section">
-              <span className="stop-live-section-title">
+              <span className="stop-live-section-title is-live">
+                <i className="stop-live-live-dot" aria-hidden="true" />
                 Yaklaşan otobüsler
                 {liveRows.length > 0 && <span className="stop-live-count">{liveRows.length}</span>}
               </span>
@@ -430,10 +462,10 @@ export default function StopLiveModal({ isOpen, onClose, userLocation }) {
                 <div className="bus-live-empty">
                   <Bus size={22} />
                   <p>Şu an bu durağa yaklaşan canlı araç yok.</p>
-                  <small>Birkaç dakika sonra tekrar dene.</small>
+                  <small>Liste 5 saniyede bir otomatik güncellenir.</small>
                 </div>
               ) : (
-                <div className="stop-live-list">
+                <div className="stop-live-list" role="list">
                   {liveRows.map(renderRow)}
                 </div>
               )}
@@ -442,13 +474,13 @@ export default function StopLiveModal({ isOpen, onClose, userLocation }) {
             {otherRows.length > 0 && (
               <div className="stop-live-section">
                 <span className="stop-live-section-title">
-                  Duraktan geçen hatlar
+                  Duraktan geçen diğer hatlar
                   <span className="stop-live-count muted">{otherRows.length}</span>
                 </span>
-                <div className="stop-live-list">
+                <div className="stop-live-list" role="list">
                   {visibleOthers.map(renderRow)}
                 </div>
-                {otherRows.length > 5 && (
+                {otherRows.length > 4 && (
                   <button
                     type="button"
                     className="stop-live-more"
@@ -461,7 +493,7 @@ export default function StopLiveModal({ isOpen, onClose, userLocation }) {
             )}
 
             <p className="stop-live-note">
-              <Radio size={12} /> Süreler Kentkart canlı verisinden alınır. Yaklaşan araç yoksa “—” gösterilir.
+              <Radio size={12} /> Süreler Kentkart canlı verisinden alınır; 5 saniyede bir yenilenir.
             </p>
           </div>
         )}
