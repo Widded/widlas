@@ -1,6 +1,12 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { BottomSheetModal, BottomSheetScrollView } from '@expo/ui/community/bottom-sheet';
+import React, { useEffect } from 'react';
+import {
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, History, MapPin, X } from 'lucide-react-native';
 
@@ -8,98 +14,109 @@ import { colors, radius } from '../theme';
 
 export default function RecentSheet({ visible, onClose, places = [], onSelect }) {
   const insets = useSafeAreaInsets();
-  const sheetRef = useRef(null);
-  const presentedRef = useRef(false);
-  const pendingActionRef = useRef(null);
-  const snapPoints = useMemo(() => (places.length ? ['62%', '88%'] : ['38%']), [places.length]);
 
   useEffect(() => {
-    if (visible) {
-      pendingActionRef.current = null;
-      presentedRef.current = true;
-      sheetRef.current?.present();
-    } else if (presentedRef.current) {
-      presentedRef.current = false;
-      sheetRef.current?.dismiss();
-    }
-  }, [visible]);
+    if (!visible) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose?.();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
-  const handleDismiss = () => {
-    presentedRef.current = false;
-    onClose?.();
-    const action = pendingActionRef.current;
-    pendingActionRef.current = null;
-    if (action) action();
-  };
+  if (!visible) return null;
 
   const pick = (place) => {
-    pendingActionRef.current = () => onSelect?.(place);
     onClose?.();
+    onSelect?.(place);
   };
 
   return (
-    <BottomSheetModal
-      ref={sheetRef}
-      index={0}
-      snapPoints={snapPoints}
-      enablePanDownToClose
-      backgroundStyle={styles.sheetBg}
-      onDismiss={handleDismiss}
-    >
-      <BottomSheetScrollView
-        nestedScrollEnabled
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}
-      >
-        <View style={styles.header}>
-          <View style={styles.headerIcon}>
-            <History size={18} color={colors.text} />
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.title}>Son aramalar</Text>
-            <Text style={styles.subtitle}>Son gittiğin yerler</Text>
-          </View>
-          <Pressable onPress={onClose} hitSlop={10} style={styles.closeBtn}>
-            <X size={18} color={colors.text} />
-          </Pressable>
-        </View>
+    <View style={styles.root}>
+      <Pressable style={[StyleSheet.absoluteFill, styles.backdrop]} onPress={onClose} />
 
-        {places.length === 0 ? (
-          <View style={styles.empty}>
-            <History size={22} color={colors.dim} />
-            <Text style={styles.emptyTitle}>Henüz son arama yok</Text>
-            <Text style={styles.emptySub}>Bir rota aradığında burada listelenir.</Text>
+      <View style={styles.wrap} pointerEvents="box-none">
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 14 }]}>
+          <View style={styles.grabberBox}>
+            <View style={styles.grabber} />
           </View>
-        ) : (
-          <View style={styles.list}>
-            {places.map((place, idx) => (
-              <Pressable
-                key={`recent_${idx}_${place.name}`}
-                style={styles.row}
-                onPress={() => pick(place)}
-              >
-                <View style={styles.rowIcon}>
-                  <MapPin size={16} color={colors.muted} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.rowTitle} numberOfLines={1}>
-                    {place.name}
-                  </Text>
-                  <Text style={styles.rowSub}>Tekrar rota oluştur</Text>
-                </View>
-                <ChevronRight size={16} color={colors.dim} />
-              </Pressable>
-            ))}
+
+          <View style={styles.header}>
+            <View style={styles.headerIcon}>
+              <History size={18} color={colors.text} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.title}>Son aramalar</Text>
+              <Text style={styles.subtitle}>Son gittiğin yerler</Text>
+            </View>
+            <Pressable onPress={onClose} hitSlop={10} style={styles.closeBtn}>
+              <X size={18} color={colors.text} />
+            </Pressable>
           </View>
-        )}
-      </BottomSheetScrollView>
-    </BottomSheetModal>
+
+          <ScrollView
+            style={styles.scroll}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+          >
+            {places.length === 0 ? (
+              <View style={styles.empty}>
+                <History size={22} color={colors.dim} />
+                <Text style={styles.emptyTitle}>Henüz son arama yok</Text>
+                <Text style={styles.emptySub}>Bir rota aradığında burada listelenir.</Text>
+              </View>
+            ) : (
+              <View style={styles.list}>
+                {places.map((place, idx) => (
+                  <Pressable
+                    key={`recent_${idx}_${place.name}`}
+                    style={styles.row}
+                    onPress={() => pick(place)}
+                  >
+                    <View style={styles.rowIcon}>
+                      <MapPin size={16} color={colors.muted} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {place.name}
+                      </Text>
+                      <Text style={styles.rowSub}>Tekrar rota oluştur</Text>
+                    </View>
+                    <ChevronRight size={16} color={colors.dim} />
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  sheetBg: { backgroundColor: '#0D1017' },
-  content: { paddingHorizontal: 16, paddingTop: 2 },
+  root: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 3000,
+    elevation: 30
+  },
+  backdrop: { backgroundColor: 'rgba(0,0,0,0.58)' },
+  wrap: { flex: 1, justifyContent: 'flex-end' },
+  sheet: {
+    maxHeight: '72%',
+    backgroundColor: '#0D1017',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 16
+  },
+  grabberBox: { alignItems: 'center', paddingTop: 9, paddingBottom: 8 },
+  grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
   headerIcon: {
     width: 40,
@@ -119,7 +136,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  list: { gap: 8 },
+  scroll: { flexShrink: 1 },
+  list: { gap: 8, paddingBottom: 4 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
