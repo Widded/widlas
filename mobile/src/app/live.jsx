@@ -323,8 +323,7 @@ export default function NeredeScreen() {
           return a.dist != null ? -1 : 1;
         }
         return a.s.name.localeCompare(b.s.name, 'tr');
-      })
-      .slice(0, 50);
+      });
   }, [stopQuery, liveLocation]);
 
   const openPicker = () => {

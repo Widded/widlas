@@ -373,8 +373,7 @@ export default function NeredeLiveModal({
           return a.dist != null ? -1 : 1;
         }
         return a.stop.name.localeCompare(b.stop.name, 'tr');
-      })
-      .slice(0, 50);
+      });
   }, [stopQuery, position]);
 
   const openPicker = () => {
