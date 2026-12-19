@@ -133,8 +133,13 @@ export default function HomeScreen() {
   }, [nearbyStop?.stop, offline]);
 
   const routeCoords = useMemo(() => {
-    if (!activeRoute?.routeGeometry?.length) return [];
-    return activeRoute.routeGeometry.map(([lat, lon]) => ({ latitude: lat, longitude: lon }));
+    const geometries = [];
+    if (activeRoute?.routeGeometry?.length > 1) geometries.push(activeRoute.routeGeometry);
+    if (activeRoute?.routeGeometry1?.length > 1) geometries.push(activeRoute.routeGeometry1);
+    if (activeRoute?.routeGeometry2?.length > 1) geometries.push(activeRoute.routeGeometry2);
+    return geometries.flatMap((geometry) =>
+      geometry.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))
+    );
   }, [activeRoute]);
 
   const walkStartLeg = useMemo(() => {
