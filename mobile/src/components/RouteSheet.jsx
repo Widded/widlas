@@ -111,7 +111,8 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
     selectedIdx,
     setSelectedIdx,
     toLocation,
-    saveDestination
+    saveDestination,
+    savedPlaces
   } = useApp();
   const [filter, setFilter] = useState('onerilen');
   const [showAll, setShowAll] = useState(false);
@@ -220,7 +221,16 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
     ? [selectedItem, ...filtered.filter((item) => item.idx !== selectedItem.idx)]
     : [];
   const shown = showAll ? ordered : ordered.slice(0, 3);
-  const remaining = ordered.length - shown.length;
+  const hiddenCount = Math.max(0, ordered.length - 3);
+  const isSaved = Boolean(
+    toLocation?.lat &&
+      savedPlaces.some(
+        (p) =>
+          p.name === toLocation.name ||
+          (Math.abs(Number(p.lat) - toLocation.lat) < 1e-5 &&
+            Math.abs(Number(p.lon) - toLocation.lon) < 1e-5)
+      )
+  );
 
   const applyFilter = (key) => {
     setFilter(key);
@@ -240,10 +250,10 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
       <Grabber />
       <View style={styles.header}>
         <Text style={styles.title}>Rotalar</Text>
-        <Text style={styles.count}>{routes.length} seçenek</Text>
+        <Text style={styles.count}>{filtered.length} seçenek</Text>
         <View style={{ flex: 1 }} />
         <Pressable onPress={saveDestination} hitSlop={8} style={styles.headerIcon}>
-          <Bookmark size={16} color={colors.text} />
+          <Bookmark size={16} color={colors.text} fill={isSaved ? colors.text : 'none'} />
         </Pressable>
       </View>
 
@@ -509,19 +519,20 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
           );
         })}
 
-        {remaining > 0 ? (
-          <Pressable style={styles.moreBtn} onPress={() => setShowAll(true)}>
-            <Text style={styles.moreText}>{remaining} rota daha göster</Text>
-            <ChevronDown size={16} color={colors.muted} />
-          </Pressable>
-        ) : null}
-        {showAll && ordered.length > 3 ? (
-          <Pressable style={styles.moreBtn} onPress={() => setShowAll(false)}>
-            <Text style={styles.moreText}>Daha az göster</Text>
-            <ChevronUp size={16} color={colors.muted} />
-          </Pressable>
-        ) : null}
       </ScrollView>
+
+      {ordered.length > 3 ? (
+        <Pressable style={styles.moreBtn} onPress={() => setShowAll((v) => !v)}>
+          <Text style={styles.moreText}>
+            {showAll ? 'Daha az göster' : `${hiddenCount} rota daha göster`}
+          </Text>
+          {showAll ? (
+            <ChevronUp size={15} color={colors.muted} />
+          ) : (
+            <ChevronDown size={15} color={colors.muted} />
+          )}
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -639,7 +650,7 @@ const styles = StyleSheet.create({
   list: { flexShrink: 1 },
   listContent: { paddingBottom: 4 },
   card: {
-    paddingVertical: 10,
+    paddingVertical: 9,
     paddingHorizontal: 2,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255,255,255,0.07)'
@@ -650,7 +661,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     borderRadius: 20,
-    paddingVertical: 12,
+    paddingVertical: 11,
     paddingHorizontal: 12,
     marginVertical: 2
   },
@@ -685,9 +696,9 @@ const styles = StyleSheet.create({
   selectedDuration: { color: colors.text, fontSize: 20, fontWeight: '800' },
   fastest: { color: ACCENT, fontSize: 10.5, fontWeight: '700' },
   price: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
-  selectedPrice: { fontSize: 14 },
+  selectedPrice: { fontSize: 13.5 },
   freeText: { color: colors.muted, fontWeight: '600' },
-  stripRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10 },
+  stripRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 9 },
   stripSide: { flexDirection: 'row', alignItems: 'center', gap: 3, minWidth: 22, justifyContent: 'center' },
   stripSideText: { color: colors.muted, fontSize: 11.5, fontWeight: '700' },
   stripBar: {
@@ -713,8 +724,8 @@ const styles = StyleSheet.create({
     gap: 7
   },
   walkStripText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
-  selectedSub: { color: colors.muted, fontSize: 11.5, marginTop: 8 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  selectedSub: { color: colors.muted, fontSize: 11.5, marginTop: 7 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 9 },
   goBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -742,7 +753,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingVertical: 12
+    paddingVertical: 10
   },
   moreText: { color: colors.muted, fontSize: 11.5, fontWeight: '700' },
   filterEmpty: { alignItems: 'center', paddingVertical: 20, gap: 10 },

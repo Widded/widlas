@@ -28,3 +28,4 @@ export const DARK_MAP_STYLE = [
 
 export const mapProvider = Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined;
 export const mapCustomStyle = Platform.OS === 'android' ? DARK_MAP_STYLE : undefined;
+export const mapType = Platform.OS === 'ios' ? 'mutedStandard' : 'standard';

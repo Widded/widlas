@@ -26,7 +26,7 @@ import { allStopsDB } from '../../src/data/db';
 import { getNearestBus } from '../services/kentkart';
 import { reverseGeocodeCoord } from '../services/api';
 import { getLineColor } from '../lib/lineColors';
-import { INITIAL_REGION, mapProvider, mapCustomStyle } from '../lib/mapStyle';
+import { INITIAL_REGION, mapProvider, mapCustomStyle, mapType } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
@@ -34,6 +34,8 @@ import RecentSheet from '../components/RecentSheet';
 import { OfflineBanner } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { colors, radius } from '../theme';
+
+const ACCENT = '#FF6B6B';
 
 const distanceMeters = (lat1, lon1, lat2, lon2) => {
   const R = 6371000;
@@ -135,13 +137,52 @@ export default function HomeScreen() {
     return activeRoute.routeGeometry.map(([lat, lon]) => ({ latitude: lat, longitude: lon }));
   }, [activeRoute]);
 
+  const walkStartLeg = useMemo(() => {
+    const start = activeRoute?.startStop;
+    const origin = fromLocation?.lat && fromLocation?.lon ? fromLocation : liveLocation;
+    if (!start?.lat || !start?.lon || !origin?.lat || !origin?.lon) return [];
+    if (distanceMeters(origin.lat, origin.lon, start.lat, start.lon) < 15) return [];
+    return [
+      { latitude: origin.lat, longitude: origin.lon },
+      { latitude: start.lat, longitude: start.lon }
+    ];
+  }, [activeRoute, fromLocation, liveLocation]);
+
+  const walkEndLeg = useMemo(() => {
+    const end = activeRoute?.endStop;
+    if (!end?.lat || !end?.lon || !toLocation?.lat || !toLocation?.lon) return [];
+    if (distanceMeters(end.lat, end.lon, toLocation.lat, toLocation.lon) < 15) return [];
+    return [
+      { latitude: end.lat, longitude: end.lon },
+      { latitude: toLocation.lat, longitude: toLocation.lon }
+    ];
+  }, [activeRoute, toLocation]);
+
+  const fitCoords = useMemo(() => {
+    const points = [...routeCoords];
+    if (walkStartLeg[0]) points.push(walkStartLeg[0]);
+    if (walkEndLeg[1]) points.push(walkEndLeg[1]);
+    if (fromLocation?.lat) points.push({ latitude: fromLocation.lat, longitude: fromLocation.lon });
+    if (toLocation?.lat) points.push({ latitude: toLocation.lat, longitude: toLocation.lon });
+    if (activeRoute?.startStop?.lat) {
+      points.push({
+        latitude: activeRoute.startStop.lat,
+        longitude: activeRoute.startStop.lon
+      });
+    }
+    if (activeRoute?.endStop?.lat) {
+      points.push({ latitude: activeRoute.endStop.lat, longitude: activeRoute.endStop.lon });
+    }
+    return points;
+  }, [routeCoords, walkStartLeg, walkEndLeg, fromLocation, toLocation, activeRoute]);
+
   const fitRoute = useCallback(() => {
-    if (!mapRef.current || !mapReady || !routeCoords.length) return;
-    mapRef.current.fitToCoordinates(routeCoords, {
-      edgePadding: { top: 115, right: 36, bottom: Math.round(winHeight * 0.62), left: 36 },
+    if (!mapRef.current || !mapReady || !fitCoords.length) return;
+    mapRef.current.fitToCoordinates(fitCoords, {
+      edgePadding: { top: 125, right: 40, bottom: Math.round(winHeight * 0.64), left: 40 },
       animated: true
     });
-  }, [mapReady, routeCoords, winHeight]);
+  }, [mapReady, fitCoords, winHeight]);
 
   useEffect(() => {
     fitRoute();
@@ -187,6 +228,7 @@ export default function HomeScreen() {
         initialRegion={INITIAL_REGION}
         provider={mapProvider}
         customMapStyle={mapCustomStyle}
+        mapType={mapType}
         userInterfaceStyle="dark"
         showsCompass={false}
         showsMyLocationButton={false}
@@ -194,6 +236,25 @@ export default function HomeScreen() {
         onMapReady={() => setMapReady(true)}
         onPress={handleMapPress}
       >
+        {walkStartLeg.length === 2 && (
+          <Polyline
+            coordinates={walkStartLeg}
+            strokeColor="#F8FAFC"
+            strokeWidth={4}
+            lineDashPattern={[2, 8]}
+            lineCap="round"
+          />
+        )}
+        {walkEndLeg.length === 2 && (
+          <Polyline
+            coordinates={walkEndLeg}
+            strokeColor="#F8FAFC"
+            strokeWidth={4}
+            lineDashPattern={[2, 8]}
+            lineCap="round"
+          />
+        )}
+
         {routeCoords.length > 1 && (
           <>
             <Polyline
@@ -205,7 +266,7 @@ export default function HomeScreen() {
             />
             <Polyline
               coordinates={routeCoords}
-              strokeColor={activeRoute?.color || '#3B82F6'}
+              strokeColor={ACCENT}
               strokeWidth={5}
               lineCap="round"
               lineJoin="round"
@@ -224,21 +285,32 @@ export default function HomeScreen() {
           </Marker>
         )}
 
-        {fromLocation?.lat && (
-          <Marker
-            coordinate={{ latitude: fromLocation.lat, longitude: fromLocation.lon }}
-            tracksViewChanges={false}
-          >
-            <View style={[styles.pin, { borderColor: colors.text }]} />
-          </Marker>
-        )}
+        {fromLocation?.lat &&
+          (!liveLocation ||
+            distanceMeters(
+              fromLocation.lat,
+              fromLocation.lon,
+              liveLocation.lat,
+              liveLocation.lon
+            ) > 25) && (
+            <Marker
+              coordinate={{ latitude: fromLocation.lat, longitude: fromLocation.lon }}
+              tracksViewChanges={false}
+            >
+              <View style={[styles.pin, { borderColor: colors.text }]} />
+            </Marker>
+          )}
 
         {toLocation?.lat && (
           <Marker
+            key={`to_${toLocation.name || ''}_${toLocation.lat}`}
             coordinate={{ latitude: toLocation.lat, longitude: toLocation.lon }}
             tracksViewChanges={false}
+            anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={[styles.pin, { borderColor: '#F87171' }]} />
+            <View style={styles.destPin}>
+              <View style={styles.destPinInner} />
+            </View>
           </Marker>
         )}
 
@@ -266,9 +338,7 @@ export default function HomeScreen() {
             anchor={{ x: 0.5, y: 0.5 }}
           >
             <View style={styles.routePin}>
-              <View
-                style={[styles.routePinDot, { backgroundColor: activeRoute.color || '#3B82F6' }]}
-              />
+              <View style={[styles.routePinDot, { backgroundColor: ACCENT }]} />
               <Text style={styles.routePinText}>Biniş</Text>
             </View>
           </Marker>
@@ -677,6 +747,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
     borderWidth: 3
   },
+  destPin: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255,107,107,0.22)',
+    borderWidth: 2,
+    borderColor: ACCENT,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  destPinInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: ACCENT },
   stopDot: {
     width: 16,
     height: 16,
