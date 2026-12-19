@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { WifiOff, AlertCircle, RefreshCw } from 'lucide-react-native';
+import { WifiOff, AlertCircle, RefreshCw, Bus } from 'lucide-react-native';
 import { colors, radius } from '../theme';
 
 export function OfflineBanner({ text = 'Çevrimdışısın — canlı veriler güncellenmeyebilir.' }) {
@@ -23,6 +23,40 @@ export function ErrorState({ message = 'Bir şeyler ters gitti.', onRetry }) {
         <Pressable style={styles.retryBtn} onPress={onRetry}>
           <RefreshCw size={14} color={colors.bg} />
           <Text style={styles.retryText}>Tekrar dene</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function NoBusState({
+  title = 'Şu an otobüs yok',
+  description = 'Bu yönde şu an canlı araç görünmüyor. Biraz sonra tekrar deneyebilirsin.',
+  icon: Icon = Bus,
+  primaryLabel = 'Tekrar Dene',
+  onPrimary,
+  primaryIcon: PrimaryIcon = RefreshCw,
+  secondaryLabel,
+  onSecondary,
+  secondaryIcon: SecondaryIcon
+}) {
+  return (
+    <View style={styles.noBus}>
+      <View style={styles.noBusIcon}>
+        <Icon size={25} color={colors.muted} />
+      </View>
+      <Text style={styles.noBusTitle}>{title}</Text>
+      <Text style={styles.noBusDesc}>{description}</Text>
+      {onPrimary ? (
+        <Pressable style={styles.noBusPrimary} onPress={onPrimary}>
+          {PrimaryIcon ? <PrimaryIcon size={16} color={colors.bg} /> : null}
+          <Text style={styles.noBusPrimaryText}>{primaryLabel}</Text>
+        </Pressable>
+      ) : null}
+      {secondaryLabel && onSecondary ? (
+        <Pressable style={styles.noBusSecondary} onPress={onSecondary}>
+          {SecondaryIcon ? <SecondaryIcon size={15} color={colors.text} /> : null}
+          <Text style={styles.noBusSecondaryText}>{secondaryLabel}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -120,6 +154,55 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     backgroundColor: 'rgba(255,255,255,0.03)'
   },
+  noBus: { alignItems: 'center', paddingVertical: 24, paddingHorizontal: 14 },
+  noBusIcon: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    backgroundColor: 'rgba(255,255,255,0.035)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14
+  },
+  noBusTitle: { color: colors.text, fontSize: 19, fontWeight: '800', textAlign: 'center' },
+  noBusDesc: {
+    color: colors.muted,
+    fontSize: 12.5,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginTop: 6,
+    maxWidth: 300
+  },
+  noBusPrimary: {
+    marginTop: 18,
+    width: '100%',
+    maxWidth: 340,
+    height: 48,
+    borderRadius: 999,
+    backgroundColor: colors.text,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8
+  },
+  noBusPrimaryText: { color: colors.bg, fontSize: 13.5, fontWeight: '800' },
+  noBusSecondary: {
+    marginTop: 10,
+    width: '100%',
+    maxWidth: 340,
+    height: 46,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8
+  },
+  noBusSecondaryText: { color: colors.text, fontSize: 13, fontWeight: '700' },
   skBadge: {
     width: 42,
     height: 32,

@@ -27,6 +27,7 @@ export function AppProvider({ children }) {
   const [fromLocation, setFromLocation] = useState(null);
   const [toLocation, setToLocation] = useState(null);
   const [routes, setRoutes] = useState(null);
+  const [noRoutes, setNoRoutes] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [savedPlaces, setSavedPlaces] = useState([]);
@@ -188,6 +189,7 @@ export function AppProvider({ children }) {
   const planRoute = useCallback(async (origin, dest) => {
     if (!origin?.lat || !dest?.lat) return;
     setLoadingRoute(true);
+    setNoRoutes(false);
     try {
       // Ağır rota hesabı JS thread'ini bloklamadan önce yükleme göstergesi çizilsin.
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -195,7 +197,7 @@ export function AppProvider({ children }) {
       const list = result?.routes || (Array.isArray(result) ? result : []);
       if (!list.length) {
         setRoutes(null);
-        showToast('Bu noktalar arasında uygun rota bulunamadı.');
+        setNoRoutes(true);
         return;
       }
       setRoutes(list);
@@ -214,6 +216,7 @@ export function AppProvider({ children }) {
     async (place) => {
       setToLocation(place);
       setRoutes(null);
+      setNoRoutes(false);
       setSelectedIdx(0);
 
       let origin = fromLocation;
@@ -233,6 +236,7 @@ export function AppProvider({ children }) {
   const selectOrigin = useCallback(
     async (place) => {
       setFromLocation(place);
+      setNoRoutes(false);
       if (toLocation?.lat) {
         await planRoute(place, toLocation);
       }
@@ -259,6 +263,7 @@ export function AppProvider({ children }) {
 
   const clearRoute = useCallback(() => {
     setRoutes(null);
+    setNoRoutes(false);
     setSelectedIdx(0);
     setToLocation(null);
   }, []);
@@ -310,6 +315,7 @@ export function AppProvider({ children }) {
     fromLocation,
     toLocation,
     routes,
+    noRoutes,
     selectedIdx,
     loadingRoute,
     savedPlaces,
@@ -334,6 +340,7 @@ export function AppProvider({ children }) {
     fromLocation,
     toLocation,
     routes,
+    noRoutes,
     selectedIdx,
     loadingRoute,
     savedPlaces,

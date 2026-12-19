@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, MapPin, Search, X, ChevronRight } from 'lucide-react-native';
 
 import ScreenHeader from '../components/ScreenHeader';
-import { OfflineBanner } from '../components/StateViews';
+import { OfflineBanner, NoBusState } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines, allStopsDB } from '../data/db';
 import { getNearestBus } from '../services/kentkart';
@@ -225,6 +225,8 @@ export default function StopLiveScreen() {
   }, [stop, loadStop]);
 
   const distanceToStop = distanceMeters(liveLocation, stop);
+  const noLiveBus =
+    !loading && !error && rows.length > 0 && rows.every((row) => row.eta == null);
 
   const pickerStops = useMemo(() => {
     const q = normalize(stopQuery);
@@ -305,6 +307,20 @@ export default function StopLiveScreen() {
           ) : null}
 
           <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}>
+            {noLiveBus ? (
+              <>
+                <NoBusState
+                  title="Şu an otobüs yok"
+                  description="Bu duraktan geçen canlı araç görünmüyor. Biraz sonra tekrar dene ya da başka bir durak seç."
+                  primaryLabel="Tekrar Dene"
+                  onPrimary={() => loadStop(stop)}
+                  secondaryLabel="Durak Değiştir"
+                  secondaryIcon={MapPin}
+                  onSecondary={() => setPickerOpen(true)}
+                />
+                <Text style={styles.noBusSection}>Bu duraktan geçen hatlar</Text>
+              </>
+            ) : null}
             {rows.map((row) => (
               <Pressable
                 key={row.key}
@@ -337,8 +353,14 @@ export default function StopLiveScreen() {
                 <ChevronRight size={15} color={colors.dim} />
               </Pressable>
             ))}
-            {!rows.length && !loading ? (
-              <Text style={styles.emptyText}>Bu duraktan geçen hat bulunamadı.</Text>
+            {!rows.length && !loading && !error && updatedAt != null ? (
+              <NoBusState
+                title="Bu durakta hat yok"
+                description="Bu duraktan geçen bir ETUS hattı bulunamadı. Başka bir durak seçmeyi deneyebilirsin."
+                primaryLabel="Durak Değiştir"
+                primaryIcon={MapPin}
+                onPrimary={() => setPickerOpen(true)}
+              />
             ) : null}
           </ScrollView>
         </>
@@ -484,6 +506,7 @@ const styles = StyleSheet.create({
   etaValue: { color: colors.text, fontSize: 16, fontWeight: '800' },
   etaUnit: { color: colors.muted, fontSize: 10 },
   etaNone: { color: colors.dim, fontSize: 14 },
+  noBusSection: { color: colors.muted, fontSize: 11.5, fontWeight: '600', marginTop: 4 },
   emptyText: { color: colors.muted, fontSize: 12.5, textAlign: 'center', paddingVertical: 20 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
   modalSheet: {

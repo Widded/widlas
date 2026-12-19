@@ -14,10 +14,13 @@ import {
   ChevronDown,
   ChevronUp,
   Bus,
-  Footprints
+  Footprints,
+  Search,
+  MapPin
 } from 'lucide-react-native';
 
 import { useApp } from '../state/AppContext';
+import { NoBusState } from './StateViews';
 import { calculateFare } from '../data/fares';
 import { fmtDuration, fmtWalkKm, walkDistanceKm, walkMinutes } from '../lib/routeDisplay';
 import { colors, radius } from '../theme';
@@ -29,12 +32,44 @@ const isWalkOnly = (route) =>
 
 const fmtTL = (amount) => `${Number(amount).toFixed(2).replace('.', ',')} ₺`;
 
-export default function RouteSheet({ bottomInset = 0 }) {
+export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDestination }) {
   const router = useRouter();
-  const { routes, selectedIdx, setSelectedIdx, toLocation, clearRoute, saveDestination } = useApp();
+  const { routes, noRoutes, selectedIdx, setSelectedIdx, toLocation, clearRoute, saveDestination } =
+    useApp();
   const [stepsOpen, setStepsOpen] = useState(false);
 
-  if (!routes?.length) return null;
+  if (!routes?.length && !noRoutes) return null;
+
+  if (!routes?.length) {
+    return (
+      <View style={[styles.sheet, { paddingBottom: bottomInset + 12 }]}>
+        <View style={styles.header}>
+          <Text style={styles.title}>Rotalar</Text>
+          <Text style={styles.count}>Sonuç yok</Text>
+          <View style={{ flex: 1 }} />
+          <Pressable onPress={clearRoute} hitSlop={8} style={styles.iconBtn}>
+            <X size={18} color={colors.muted} />
+          </Pressable>
+        </View>
+        <ScrollView
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <NoBusState
+            title="Otobüs yok"
+            description="Bu güzergâhta uygun bir otobüs seferi bulunamadı. Başlangıç veya varış noktasını değiştirip tekrar dene."
+            primaryLabel="Başlangıcı Değiştir"
+            primaryIcon={Search}
+            onPrimary={onChangeOrigin}
+            secondaryLabel="Hedefi Değiştir"
+            secondaryIcon={MapPin}
+            onSecondary={onChangeDestination}
+          />
+        </ScrollView>
+      </View>
+    );
+  }
 
   const goWalk = (stop, { line = '', color = '#64748B', head = '', mode } = {}) => {
     if (!stop?.lat || !stop?.lon) return;

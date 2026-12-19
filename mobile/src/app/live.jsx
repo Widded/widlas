@@ -13,7 +13,7 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import { Search, Bus, RefreshCw, ArrowLeftRight, ChevronRight } from 'lucide-react-native';
 
 import ScreenHeader from '../components/ScreenHeader';
-import { OfflineBanner, ErrorState, SkeletonList } from '../components/StateViews';
+import { OfflineBanner, ErrorState, SkeletonList, NoBusState } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines } from '../data/db';
 import { getLineBuses } from '../services/kentkart';
@@ -99,6 +99,7 @@ export default function LiveScreen() {
   useEffect(() => {
     if (!code) return undefined;
     setBuses([]);
+    setUpdatedAt(null);
     loadBuses();
     const timer = setInterval(() => loadBuses(true), 20000);
     return () => clearInterval(timer);
@@ -279,7 +280,19 @@ export default function LiveScreen() {
         ) : error && buses.length === 0 ? (
           <ErrorState message={error} onRetry={() => loadBuses()} />
         ) : buses.length === 0 ? (
-          <Text style={styles.emptyText}>Şu an bu yönde canlı araç görünmüyor.</Text>
+          updatedAt ? (
+            <NoBusState
+              title="Şu an otobüs yok"
+              description="Bu yönde şu an canlı araç görünmüyor. Sefer saatleri dışında olabilir; biraz sonra tekrar dene."
+              primaryLabel="Tekrar Dene"
+              onPrimary={() => loadBuses()}
+              secondaryLabel="Hat Değiştir"
+              secondaryIcon={Bus}
+              onSecondary={() => setCode(null)}
+            />
+          ) : (
+            <SkeletonList count={3} />
+          )
         ) : (
           buses.map((bus, idx) => {
             const eta =

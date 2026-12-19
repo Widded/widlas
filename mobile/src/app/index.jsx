@@ -66,6 +66,7 @@ export default function HomeScreen() {
     setOriginToMyLocation,
     swapLocations,
     clearRoute,
+    noRoutes,
     showToast
   } = useApp();
 
@@ -309,7 +310,7 @@ export default function HomeScreen() {
       {/* Üst alan */}
       <View style={[styles.topWrap, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
         {offline && <OfflineBanner />}
-        {routes && activeRoute ? (
+        {(routes && activeRoute) || noRoutes ? (
           <View style={styles.routeTopCard}>
             <View style={styles.routeLines}>
               <Pressable style={styles.routeLine} onPress={() => openSearch('from')}>
@@ -367,7 +368,7 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {!routes && !pickTarget && nearbyStop && (
+        {!routes && !noRoutes && !pickTarget && nearbyStop && (
           <Pressable
             style={styles.nearbyCard}
             onPress={() =>
@@ -400,7 +401,7 @@ export default function HomeScreen() {
           </Pressable>
         )}
 
-        {!routes && !pickTarget && !nearbyStop && (
+        {!routes && !noRoutes && !pickTarget && !nearbyStop && (
           <Pressable
             style={styles.nearbyCard}
             onPress={async () => {
@@ -437,9 +438,18 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {routes && <RouteSheet bottomInset={insets.bottom} />}
+      {(routes || noRoutes) && (
+        <RouteSheet
+          bottomInset={insets.bottom}
+          onChangeOrigin={() => openSearch('from')}
+          onChangeDestination={() => {
+            clearRoute();
+            openSearch('to');
+          }}
+        />
+      )}
 
-      {!routes && (
+      {!routes && !noRoutes && (
         <>
           <Pressable
             style={[styles.fab, { bottom: insets.bottom + 122 }]}
@@ -470,7 +480,7 @@ export default function HomeScreen() {
         </>
       )}
 
-      {!routes && (
+      {!routes && !noRoutes && (
         <View style={[styles.bottomRow, { bottom: insets.bottom + 18 }]} pointerEvents="box-none">
           <Pressable style={styles.mainNavBtn} onPress={() => router.push('/live')}>
             <Bus size={16} color={colors.text} />
