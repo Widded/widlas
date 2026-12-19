@@ -17,7 +17,6 @@ import {
   MapPin,
   Bus,
   Bookmark,
-  History,
   ChevronRight,
   Crosshair
 } from 'lucide-react-native';
@@ -41,7 +40,7 @@ export default function SearchSheet({
   onPickOnMap,
   canClose = true
 }) {
-  const { liveLocation, savedPlaces, recentPlaces } = useApp();
+  const { liveLocation, savedPlaces } = useApp();
 
   const [target, setTarget] = useState(initialTarget);
   const [query, setQuery] = useState('');
@@ -98,10 +97,6 @@ export default function SearchSheet({
       .slice(0, 5);
   }, [query, target]);
 
-  const recentFiltered = recentPlaces.filter(
-    (place) => !savedPlaces.some((saved) => saved.name === place.name)
-  );
-
   const close = () => {
     if (canClose) onClose();
   };
@@ -143,14 +138,9 @@ export default function SearchSheet({
             </View>
 
             <View style={styles.header}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.eyebrow}>
-                  {target === 'from' ? 'KALKIŞ NOKTASI' : 'VARIŞ NOKTASI'}
-                </Text>
-                <Text style={styles.title}>
-                  {target === 'from' ? 'Nereden başlıyorsun?' : 'Nereye gidiyorsun?'}
-                </Text>
-              </View>
+              <Text style={styles.title} numberOfLines={1}>
+                {target === 'from' ? 'Nereden başlıyorsun?' : 'Nereye gidiyorsun?'}
+              </Text>
               <Pressable onPress={close} hitSlop={10} style={styles.closeBtn}>
                 <X size={18} color={colors.text} />
               </Pressable>
@@ -280,34 +270,34 @@ export default function SearchSheet({
                     <View style={styles.quickRow}>
                       {onUseMyLocation && (
                         <Pressable
-                          style={styles.quickCard}
+                          style={styles.quickPill}
                           onPress={() => {
                             close();
                             onUseMyLocation(target);
                           }}
                         >
-                          <View style={styles.quickIcon}>
-                            <Crosshair size={18} color={colors.text} />
+                          <View style={styles.quickPillIcon}>
+                            <Crosshair size={15} color={colors.text} />
                           </View>
-                          <Text style={styles.quickTitle}>Konumum</Text>
-                          <Text style={styles.quickSub}>
-                            {target === 'from' ? 'Kalkışım' : 'Varışım'}
+                          <Text style={styles.quickPillText} numberOfLines={1}>
+                            Konumum
                           </Text>
                         </Pressable>
                       )}
                       {onPickOnMap && (
                         <Pressable
-                          style={styles.quickCard}
+                          style={styles.quickPill}
                           onPress={() => {
                             close();
                             onPickOnMap(target);
                           }}
                         >
-                          <View style={styles.quickIcon}>
-                            <MapPin size={18} color={colors.text} />
+                          <View style={styles.quickPillIcon}>
+                            <MapPin size={15} color={colors.text} />
                           </View>
-                          <Text style={styles.quickTitle}>Haritadan Seç</Text>
-                          <Text style={styles.quickSub}>Nokta seç</Text>
+                          <Text style={styles.quickPillText} numberOfLines={1}>
+                            Haritadan Seç
+                          </Text>
                         </Pressable>
                       )}
                     </View>
@@ -323,25 +313,6 @@ export default function SearchSheet({
                             onPress={() => pick(place)}
                           >
                             <Bookmark size={12} color={colors.dim} />
-                            <Text style={styles.chipText} numberOfLines={1}>
-                              {place.name}
-                            </Text>
-                          </Pressable>
-                        ))}
-                      </View>
-                    </Section>
-                  )}
-
-                  {recentFiltered.length > 0 && (
-                    <Section title="SON ARAMALAR">
-                      <View style={styles.chipRow}>
-                        {recentFiltered.slice(0, 6).map((place, idx) => (
-                          <Pressable
-                            key={`recent_${idx}_${place.name}`}
-                            style={styles.chip}
-                            onPress={() => pick(place)}
-                          >
-                            <History size={12} color={colors.dim} />
                             <Text style={styles.chipText} numberOfLines={1}>
                               {place.name}
                             </Text>
@@ -427,13 +398,12 @@ const styles = StyleSheet.create({
   grabber: { width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)' },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 10,
-    marginTop: 6,
-    marginBottom: 12
+    marginTop: 4,
+    marginBottom: 10
   },
-  eyebrow: { color: colors.dim, fontSize: 10, fontWeight: '700', letterSpacing: 0.7 },
-  title: { color: colors.text, fontSize: 22, fontWeight: '800', marginTop: 3 },
+  title: { flex: 1, color: colors.text, fontSize: 21, fontWeight: '800' },
   closeBtn: {
     width: 36,
     height: 36,
@@ -444,16 +414,16 @@ const styles = StyleSheet.create({
   },
   targetRow: {
     flexDirection: 'row',
-    gap: 6,
-    padding: 4,
-    borderRadius: 14,
+    gap: 5,
+    padding: 3,
+    borderRadius: 12,
     backgroundColor: 'rgba(255,255,255,0.05)',
     marginBottom: 10
   },
   targetBtn: {
     flex: 1,
-    height: 38,
-    borderRadius: 11,
+    height: 32,
+    borderRadius: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -464,29 +434,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)'
   },
-  targetDot: { width: 8, height: 8, borderRadius: 4 },
-  targetText: { color: colors.muted, fontSize: 12.5, fontWeight: '700' },
+  targetDot: { width: 7, height: 7, borderRadius: 4 },
+  targetText: { color: colors.muted, fontSize: 12, fontWeight: '700' },
   targetTextActive: { color: colors.text },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    height: 54,
-    borderRadius: 17,
+    gap: 9,
+    height: 50,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
     backgroundColor: 'rgba(255,255,255,0.045)',
-    paddingHorizontal: 15
+    paddingHorizontal: 14
   },
   inputWrapFocused: {
     borderColor: 'rgba(255,255,255,0.5)',
     backgroundColor: 'rgba(255,255,255,0.07)'
   },
-  input: { flex: 1, color: colors.text, fontSize: 15.5, paddingVertical: 0 },
-  scroll: { marginTop: 12, flexShrink: 1 },
+  input: { flex: 1, color: colors.text, fontSize: 15, paddingVertical: 0 },
+  scroll: { marginTop: 10, flexShrink: 1 },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12 },
   statusText: { color: colors.muted, fontSize: 12.5 },
-  section: { marginBottom: 14, gap: 8 },
+  section: { marginBottom: 12, gap: 8 },
   sectionTitle: { color: colors.dim, fontSize: 10.5, fontWeight: '700', letterSpacing: 0.6 },
   row: {
     flexDirection: 'row',
@@ -531,26 +501,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   lineBadgeText: { color: colors.white, fontSize: 11, fontWeight: '800' },
-  quickRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  quickCard: {
+  quickRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  quickPill: {
     flex: 1,
-    padding: 12,
-    borderRadius: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 42,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
     backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
     borderColor: colors.border
   },
-  quickIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+  quickPillIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8
+    justifyContent: 'center'
   },
-  quickTitle: { color: colors.text, fontSize: 13, fontWeight: '700' },
-  quickSub: { color: colors.muted, fontSize: 11, marginTop: 2 },
+  quickPillText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
   empty: { alignItems: 'center', paddingVertical: 34, gap: 6 },
   emptyTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
   emptySub: { color: colors.muted, fontSize: 12 }
