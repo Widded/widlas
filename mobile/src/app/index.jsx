@@ -18,7 +18,8 @@ import {
   History,
   Bus,
   ChevronRight,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Route as RouteIcon
 } from 'lucide-react-native';
 
 import { allStopsDB } from '../../src/data/db';
@@ -458,8 +459,10 @@ export default function HomeScreen() {
             <Crosshair size={19} color={colors.text} />
           </Pressable>
           <Pressable style={styles.mainNavBtn} onPress={() => router.push('/live')}>
-            <Bus size={17} color={colors.text} />
-            <Text style={styles.mainNavText}>Nerede</Text>
+            <Bus size={16} color={colors.text} />
+            <Text style={styles.mainNavText} numberOfLines={1}>
+              Nerede
+            </Text>
           </Pressable>
           <Pressable
             style={styles.mainNavBtn}
@@ -471,8 +474,16 @@ export default function HomeScreen() {
               )
             }
           >
-            <MapPin size={17} color={colors.text} />
-            <Text style={styles.mainNavText}>Durağım</Text>
+            <MapPin size={16} color={colors.text} />
+            <Text style={styles.mainNavText} numberOfLines={1}>
+              Durağım
+            </Text>
+          </Pressable>
+          <Pressable style={styles.mainNavBtn} onPress={() => router.push('/lines')}>
+            <RouteIcon size={16} color={colors.text} />
+            <Text style={styles.mainNavText} numberOfLines={1}>
+              Hatlar
+            </Text>
           </Pressable>
         </View>
       )}
@@ -610,11 +621,10 @@ const styles = StyleSheet.create({
   loadingText: { color: colors.text, fontSize: 12.5, fontWeight: '600' },
   bottomRow: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    left: 14,
+    right: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 8
   },
   locateBtn: {
@@ -628,9 +638,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   mainNavBtn: {
-    minWidth: 112,
+    flex: 1,
     height: 42,
-    paddingHorizontal: 16,
+    paddingHorizontal: 6,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(17, 21, 27, 0.94)',
     borderWidth: 1,
@@ -638,9 +648,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8
+    gap: 6
   },
-  mainNavText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  mainNavText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
   userPuck: {
     width: 24,
     height: 24,
