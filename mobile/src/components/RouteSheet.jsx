@@ -243,7 +243,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
         <Text style={styles.count}>{routes.length} seçenek</Text>
         <View style={{ flex: 1 }} />
         <Pressable onPress={saveDestination} hitSlop={8} style={styles.headerIcon}>
-          <Bookmark size={18} color={colors.text} />
+          <Bookmark size={16} color={colors.text} />
         </Pressable>
       </View>
 
@@ -307,7 +307,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
                 <View style={styles.compactTop}>
                   {walkOnly ? (
                     <View style={styles.badgeSmall}>
-                      <Footprints size={14} color={colors.text} />
+                      <Footprints size={13} color={colors.text} />
                     </View>
                   ) : (
                     <View style={styles.badgeRow}>
@@ -351,7 +351,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
               <View style={styles.selectedTop}>
                 {walkOnly ? (
                   <View style={styles.badgeBig}>
-                    <Footprints size={18} color={DARK} />
+                    <Footprints size={15} color={DARK} />
                   </View>
                 ) : (
                   <View style={styles.badgeRow}>
@@ -378,14 +378,14 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
 
               {walkOnly ? (
                 <View style={styles.walkStrip}>
-                  <Footprints size={16} color={colors.text} />
+                  <Footprints size={14} color={colors.text} />
                   <Text style={styles.walkStripText}>Yürüyerek · {fmtDuration(route.totalTime)}</Text>
                 </View>
               ) : (
                 <View style={styles.stripRow}>
                   {startWalkMin > 0 ? (
                     <View style={styles.stripSide}>
-                      <Footprints size={15} color={colors.muted} />
+                      <Footprints size={13} color={colors.muted} />
                       <Text style={styles.stripSideText}>{startWalkMin}</Text>
                     </View>
                   ) : null}
@@ -397,7 +397,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
                   {transfer ? (
                     <>
                       <View style={styles.stripSide}>
-                        <Clock size={15} color={colors.muted} />
+                        <Clock size={13} color={colors.muted} />
                         <Text style={styles.stripSideText}>{transferWaitMin}</Text>
                       </View>
                       <View style={styles.stripBar}>
@@ -409,7 +409,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
                   ) : null}
                   {endWalkMin > 0 ? (
                     <View style={styles.stripSide}>
-                      <Footprints size={15} color={colors.muted} />
+                      <Footprints size={13} color={colors.muted} />
                       <Text style={styles.stripSideText}>{endWalkMin}</Text>
                     </View>
                   ) : null}
@@ -429,13 +429,13 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
               <View style={styles.actions}>
                 {walkOnly ? (
                   <Pressable style={styles.goBtn} onPress={() => startWalkOnly(route)}>
-                    <Navigation size={17} color={colors.bg} />
+                    <Navigation size={15} color={colors.bg} />
                     <Text style={styles.goBtnText}>Yürümeye Başla</Text>
                   </Pressable>
                 ) : (
                   <>
                     <Pressable style={styles.goBtn} onPress={() => startWalk(route)}>
-                      <Navigation size={17} color={colors.bg} />
+                      <Navigation size={15} color={colors.bg} />
                       <Text style={styles.goBtnText}>Durağa Git</Text>
                     </Pressable>
                     <Pressable
@@ -444,7 +444,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
                       accessibilityRole="button"
                       accessibilityLabel="Adımlar"
                     >
-                      <List size={19} color={stepsOpen ? colors.bg : colors.text} />
+                      <List size={17} color={stepsOpen ? colors.bg : colors.text} />
                     </Pressable>
                   </>
                 )}
@@ -561,22 +561,22 @@ function RouteSkeleton() {
     <Animated.View style={{ opacity: pulse, gap: 10 }}>
       <View style={styles.skBigCard}>
         <View style={styles.skRowTop}>
-          <View style={[styles.skBox, { width: 46, height: 34 }]} />
-          <View style={[styles.skBox, { width: 78, height: 28 }]} />
+          <View style={[styles.skBox, { width: 38, height: 28 }]} />
+          <View style={[styles.skBox, { width: 66, height: 24 }]} />
           <View style={{ flex: 1 }} />
-          <View style={[styles.skBox, { width: 60, height: 20 }]} />
+          <View style={[styles.skBox, { width: 52, height: 18 }]} />
         </View>
-        <View style={[styles.skBox, { height: 38, borderRadius: 12 }]} />
-        <View style={[styles.skBox, { height: 12, width: '68%' }]} />
-        <View style={[styles.skBox, { height: 44, borderRadius: 999 }]} />
+        <View style={[styles.skBox, { height: 30, borderRadius: 10 }]} />
+        <View style={[styles.skBox, { height: 11, width: '68%' }]} />
+        <View style={[styles.skBox, { height: 40, borderRadius: 999 }]} />
       </View>
       {[0, 1].map((i) => (
         <View key={`sk_route_${i}`} style={styles.skCompact}>
           <View style={styles.skRowTop}>
-            <View style={[styles.skBox, { width: 38, height: 28 }]} />
-            <View style={[styles.skBox, { width: 62, height: 22 }]} />
+            <View style={[styles.skBox, { width: 30, height: 24 }]} />
+            <View style={[styles.skBox, { width: 54, height: 20 }]} />
             <View style={{ flex: 1 }} />
-            <View style={[styles.skBox, { width: 54, height: 18 }]} />
+            <View style={[styles.skBox, { width: 46, height: 16 }]} />
           </View>
           <View style={[styles.skBox, { height: 10, width: '56%' }]} />
         </View>
@@ -593,39 +593,39 @@ const styles = StyleSheet.create({
     bottom: 0,
     maxHeight: '64%',
     backgroundColor: '#101217',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     borderTopWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
-    paddingTop: 8,
+    paddingTop: 7,
     paddingHorizontal: 16
   },
-  grabberBox: { alignItems: 'center', paddingBottom: 8 },
-  grabber: { width: 42, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.22)' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
-  title: { color: colors.text, fontSize: 21, fontWeight: '800' },
+  grabberBox: { alignItems: 'center', paddingBottom: 7 },
+  grabber: { width: 34, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
+  title: { color: colors.text, fontSize: 18, fontWeight: '800' },
   count: {
     color: colors.muted,
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.07)',
     overflow: 'hidden'
   },
   headerIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.06)'
   },
-  filters: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  filters: { flexDirection: 'row', gap: 7, marginBottom: 11 },
   filterChip: {
-    height: 38,
-    paddingHorizontal: 16,
+    height: 34,
+    paddingHorizontal: 14,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
@@ -634,13 +634,13 @@ const styles = StyleSheet.create({
   },
   filterChipActive: { backgroundColor: colors.text, borderColor: colors.text },
   filterDisabled: { opacity: 0.45 },
-  filterText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
+  filterText: { color: colors.text, fontSize: 12, fontWeight: '700' },
   filterTextActive: { color: colors.bg },
   list: { flexShrink: 1 },
-  listContent: { paddingBottom: 6 },
+  listContent: { paddingBottom: 4 },
   card: {
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 2,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255,255,255,0.07)'
   },
@@ -649,87 +649,87 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderBottomWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 22,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    borderRadius: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
     marginVertical: 2
   },
-  compactTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  compactDuration: { color: colors.text, fontSize: 18, fontWeight: '800' },
-  compactMeta: { color: colors.muted, fontSize: 11.5, marginTop: 5 },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  compactTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  compactDuration: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  compactMeta: { color: colors.muted, fontSize: 11, marginTop: 4 },
+  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   badgeSmall: {
-    minWidth: 34,
-    height: 28,
-    paddingHorizontal: 7,
-    borderRadius: 9,
+    minWidth: 30,
+    height: 24,
+    paddingHorizontal: 6,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center'
   },
-  badgeSmallText: { color: colors.text, fontSize: 12.5, fontWeight: '800' },
-  badgeArrowSmall: { color: colors.dim, fontSize: 15, fontWeight: '700' },
+  badgeSmallText: { color: colors.text, fontSize: 11, fontWeight: '800' },
+  badgeArrowSmall: { color: colors.dim, fontSize: 13, fontWeight: '700' },
   badgeBig: {
-    minWidth: 46,
-    height: 36,
-    paddingHorizontal: 9,
-    borderRadius: 13,
+    minWidth: 38,
+    height: 28,
+    paddingHorizontal: 8,
+    borderRadius: 10,
     backgroundColor: colors.text,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  badgeBigText: { color: DARK, fontSize: 16, fontWeight: '800' },
-  badgeArrow: { color: colors.dim, fontSize: 18, fontWeight: '700' },
-  selectedTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  selectedDuration: { color: colors.text, fontSize: 25, fontWeight: '800' },
-  fastest: { color: ACCENT, fontSize: 12, fontWeight: '700' },
-  price: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  selectedPrice: { fontSize: 16 },
+  badgeBigText: { color: DARK, fontSize: 13.5, fontWeight: '800' },
+  badgeArrow: { color: colors.dim, fontSize: 15, fontWeight: '700' },
+  selectedTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  selectedDuration: { color: colors.text, fontSize: 20, fontWeight: '800' },
+  fastest: { color: ACCENT, fontSize: 10.5, fontWeight: '700' },
+  price: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
+  selectedPrice: { fontSize: 14 },
   freeText: { color: colors.muted, fontWeight: '600' },
-  stripRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
-  stripSide: { flexDirection: 'row', alignItems: 'center', gap: 3, minWidth: 24, justifyContent: 'center' },
-  stripSideText: { color: colors.muted, fontSize: 12.5, fontWeight: '700' },
+  stripRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10 },
+  stripSide: { flexDirection: 'row', alignItems: 'center', gap: 3, minWidth: 22, justifyContent: 'center' },
+  stripSideText: { color: colors.muted, fontSize: 11.5, fontWeight: '700' },
   stripBar: {
     flex: 1,
-    height: 38,
-    borderRadius: 12,
+    height: 30,
+    borderRadius: 10,
     backgroundColor: ACCENT,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6
   },
-  stripBarText: { color: DARK, fontSize: 13, fontWeight: '800' },
+  stripBarText: { color: DARK, fontSize: 12, fontWeight: '800' },
   walkStrip: {
-    marginTop: 12,
-    height: 44,
-    borderRadius: 12,
+    marginTop: 10,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: 'rgba(255,255,255,0.22)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8
+    gap: 7
   },
-  walkStripText: { color: colors.text, fontSize: 13.5, fontWeight: '700' },
-  selectedSub: { color: colors.muted, fontSize: 12, marginTop: 10 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  walkStripText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
+  selectedSub: { color: colors.muted, fontSize: 11.5, marginTop: 8 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
   goBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    height: 46,
+    gap: 7,
+    height: 40,
     borderRadius: 999,
     backgroundColor: colors.text
   },
-  goBtnText: { color: colors.bg, fontSize: 14, fontWeight: '800' },
+  goBtnText: { color: colors.bg, fontSize: 13, fontWeight: '800' },
   stepsCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
@@ -741,39 +741,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 14
+    gap: 5,
+    paddingVertical: 12
   },
-  moreText: { color: colors.muted, fontSize: 12.5, fontWeight: '700' },
-  filterEmpty: { alignItems: 'center', paddingVertical: 26, gap: 12 },
-  filterEmptyTitle: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  moreText: { color: colors.muted, fontSize: 11.5, fontWeight: '700' },
+  filterEmpty: { alignItems: 'center', paddingVertical: 20, gap: 10 },
+  filterEmptyTitle: { color: colors.text, fontSize: 13, fontWeight: '700' },
   filterReset: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 999,
     backgroundColor: colors.text
   },
-  filterResetText: { color: colors.bg, fontSize: 12, fontWeight: '800' },
+  filterResetText: { color: colors.bg, fontSize: 11.5, fontWeight: '800' },
   stepsBox: {
-    gap: 6,
-    padding: 10,
-    borderRadius: 12,
+    gap: 5,
+    padding: 9,
+    borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.04)',
-    marginTop: 10
+    marginTop: 9
   },
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
-  stepLine: { flex: 1, color: colors.muted, fontSize: 11.5, lineHeight: 17 },
-  stepArrive: { color: colors.text, fontSize: 11.5, fontWeight: '600', marginTop: 2 },
-  fareNote: { color: colors.dim, fontSize: 10.5, fontWeight: '600' },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  stepLine: { flex: 1, color: colors.muted, fontSize: 11, lineHeight: 16 },
+  stepArrive: { color: colors.text, fontSize: 11, fontWeight: '600', marginTop: 2 },
+  fareNote: { color: colors.dim, fontSize: 10, fontWeight: '600' },
   skBigCard: {
-    padding: 14,
-    borderRadius: 22,
+    padding: 12,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.028)',
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    gap: 12
+    gap: 10
   },
-  skCompact: { paddingVertical: 12, paddingHorizontal: 4, gap: 9 },
-  skRowTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  skBox: { borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.09)' }
+  skCompact: { paddingVertical: 10, paddingHorizontal: 2, gap: 8 },
+  skRowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  skBox: { borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.09)' }
 });

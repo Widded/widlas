@@ -43,19 +43,19 @@ export function NoBusState({
   return (
     <View style={styles.noBus}>
       <View style={styles.noBusIcon}>
-        <Icon size={25} color={colors.muted} />
+        <Icon size={22} color={colors.muted} />
       </View>
       <Text style={styles.noBusTitle}>{title}</Text>
       <Text style={styles.noBusDesc}>{description}</Text>
       {onPrimary ? (
         <Pressable style={styles.noBusPrimary} onPress={onPrimary}>
-          {PrimaryIcon ? <PrimaryIcon size={16} color={colors.bg} /> : null}
+          {PrimaryIcon ? <PrimaryIcon size={15} color={colors.bg} /> : null}
           <Text style={styles.noBusPrimaryText}>{primaryLabel}</Text>
         </Pressable>
       ) : null}
       {secondaryLabel && onSecondary ? (
         <Pressable style={styles.noBusSecondary} onPress={onSecondary}>
-          {SecondaryIcon ? <SecondaryIcon size={15} color={colors.text} /> : null}
+          {SecondaryIcon ? <SecondaryIcon size={14} color={colors.text} /> : null}
           <Text style={styles.noBusSecondaryText}>{secondaryLabel}</Text>
         </Pressable>
       ) : null}
@@ -154,45 +154,45 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     backgroundColor: 'rgba(255,255,255,0.03)'
   },
-  noBus: { alignItems: 'center', paddingVertical: 24, paddingHorizontal: 14 },
+  noBus: { alignItems: 'center', paddingVertical: 20, paddingHorizontal: 12 },
   noBusIcon: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     backgroundColor: 'rgba(255,255,255,0.035)',
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14
+    marginBottom: 12
   },
-  noBusTitle: { color: colors.text, fontSize: 19, fontWeight: '800', textAlign: 'center' },
+  noBusTitle: { color: colors.text, fontSize: 17.5, fontWeight: '800', textAlign: 'center' },
   noBusDesc: {
     color: colors.muted,
-    fontSize: 12.5,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
     textAlign: 'center',
-    marginTop: 6,
-    maxWidth: 300
+    marginTop: 5,
+    maxWidth: 290
   },
   noBusPrimary: {
-    marginTop: 18,
+    marginTop: 16,
     width: '100%',
-    maxWidth: 340,
-    height: 48,
+    maxWidth: 300,
+    height: 42,
     borderRadius: 999,
     backgroundColor: colors.text,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8
+    gap: 7
   },
-  noBusPrimaryText: { color: colors.bg, fontSize: 13.5, fontWeight: '800' },
+  noBusPrimaryText: { color: colors.bg, fontSize: 12.5, fontWeight: '800' },
   noBusSecondary: {
-    marginTop: 10,
+    marginTop: 8,
     width: '100%',
-    maxWidth: 340,
-    height: 46,
+    maxWidth: 300,
+    height: 40,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: colors.border,
@@ -200,9 +200,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8
+    gap: 7
   },
-  noBusSecondaryText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  noBusSecondaryText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
   skBadge: {
     width: 42,
     height: 32,
