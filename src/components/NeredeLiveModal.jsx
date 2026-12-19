@@ -83,25 +83,94 @@ const shortTerminalName = (value) => {
     .trim();
 };
 
-// Durakta duran hatları, her hattın o duraktan geçen yönleriyle gruplar.
-const directionGroupsForStop = (stop) => {
-  if (!stop?.id) return [];
-  const stopId = String(stop.id);
+const ALL_STOPS = Object.values(allStopsDB).filter(
+  (stop) => stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)
+);
+
+// Aynı adlı durak kayıtları (ör. "1. Kent 1" / "1. Kent 2") tek mantıksal durağın yön platformlarıdır.
+const STOP_GROUPS = (() => {
+  const byName = new Map();
+  ALL_STOPS.forEach((member) => {
+    const key = normalize(member.name);
+    if (!byName.has(key)) {
+      byName.set(key, { id: key, name: member.name, members: [], routes: [] });
+    }
+    const group = byName.get(key);
+    group.members.push(member);
+    (member.routes || []).forEach((code) => {
+      if (!group.routes.includes(code)) group.routes.push(code);
+    });
+  });
+  return [...byName.values()];
+})();
+const STOP_GROUP_BY_KEY = new Map(STOP_GROUPS.map((group) => [group.id, group]));
+
+const distanceToGroup = (group, pos) => {
+  if (!group || !pos) return null;
+  let best = Infinity;
+  group.members.forEach((member) => {
+    const distance = haversineMeters(pos.lat, pos.lon, member.lat, member.lon);
+    if (distance < best) best = distance;
+  });
+  return Number.isFinite(best) ? best : null;
+};
+
+const findNearestStop = (pos) => {
+  if (!pos) return null;
+  let best = null;
+  STOP_GROUPS.forEach((group) => {
+    const distance = distanceToGroup(group, pos);
+    if (distance == null) return;
+    if (!best || distance < best.distance) best = { stop: group, distance };
+  });
+  return best;
+};
+
+const resolveTargetStop = (targetDir, pos) => {
+  if (!targetDir) return null;
+  const list = targetDir.targetStops?.length
+    ? targetDir.targetStops
+    : targetDir.targetStop
+      ? [targetDir.targetStop]
+      : [];
+  if (!list.length) return null;
+  if (list.length === 1 || !pos) return list[0];
+  let best = list[0];
+  let bestDistance = Infinity;
+  list.forEach((member) => {
+    const distance = haversineMeters(pos.lat, pos.lon, member.lat, member.lon);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = member;
+    }
+  });
+  return best;
+};
+
+// Durakta duran hatları, her hattın mantıksal duraktan geçen yönleriyle gruplar.
+const directionGroupsForStop = (stopGroup) => {
+  if (!stopGroup?.members?.length) return [];
   const groups = [];
   Object.values(etusLines).forEach((line) => {
     const directions = [];
     (line.directions || []).forEach((dir, idx) => {
       const ids = dir.stopIds || [];
-      if (!ids.some((sid) => String(sid) === stopId)) return;
+      const targetStops = stopGroup.members.filter((member) =>
+        ids.some((sid) => String(sid) === String(member.id))
+      );
+      if (!targetStops.length) return;
       const headSign = dir.headSign || '';
       directions.push({
         key: `${line.code}_${idx}`,
+        groupId: stopGroup.id,
         code: line.code,
         direction: String(idx),
         dirIdx: idx,
         dest: destOf(headSign) || `Hat ${line.code}`,
         headSignText: formatHeadSign(headSign),
-        color: getLineColor(line.code, line.color)
+        color: getLineColor(line.code, line.color),
+        targetStops,
+        targetStop: targetStops[0]
       });
     });
     if (!directions.length) return;
@@ -113,14 +182,14 @@ const directionGroupsForStop = (stop) => {
         endpoints.push(endpoint);
       }
     });
-    const stopNorm = normalize(stop.name);
+    const stopNorm = normalize(stopGroup.name);
     const stopIdx = endpoints.findIndex((ep) => {
       const epNorm = normalize(ep);
       return (
         epNorm === stopNorm ||
         stopNorm.includes(epNorm) ||
         epNorm.includes(stopNorm) ||
-        shortTerminalName(ep) === shortTerminalName(stop.name)
+        shortTerminalName(ep) === shortTerminalName(stopGroup.name)
       );
     });
     if (stopIdx > 0) {
@@ -130,7 +199,7 @@ const directionGroupsForStop = (stop) => {
     const title =
       endpoints.length > 1
         ? endpoints.slice(0, 2).map(shortTerminalName).join(' — ')
-        : shortTerminalName(endpoints[0] || stop.name);
+        : shortTerminalName(endpoints[0] || stopGroup.name);
 
     groups.push({
       key: line.code,
@@ -144,20 +213,6 @@ const directionGroupsForStop = (stop) => {
   return groups.sort(
     (a, b) => lineSortValue(a.code) - lineSortValue(b.code) || a.code.localeCompare(b.code, 'tr')
   );
-};
-
-const ALL_STOPS = Object.values(allStopsDB).filter(
-  (stop) => stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)
-);
-
-const findNearestStop = (pos) => {
-  if (!pos) return null;
-  let best = null;
-  ALL_STOPS.forEach((stop) => {
-    const distance = haversineMeters(pos.lat, pos.lon, stop.lat, stop.lon);
-    if (!best || distance < best.distance) best = { stop, distance };
-  });
-  return best;
 };
 
 export default function NeredeLiveModal({
@@ -185,6 +240,11 @@ export default function NeredeLiveModal({
   const [stopQuery, setStopQuery] = useState('');
   const silentInFlightRef = useRef(false);
   const activeLoadKeyRef = useRef(null);
+  const positionRef = useRef(position);
+
+  useEffect(() => {
+    positionRef.current = position;
+  }, [position]);
 
   useEffect(() => {
     if (userLocation?.lat && userLocation?.lon) {
@@ -197,10 +257,9 @@ export default function NeredeLiveModal({
     () => (position ? findNearestStop(position) : null),
     [position]
   );
-  const stop = selectedStopId ? allStopsDB[selectedStopId] : autoStop?.stop || null;
+  const stop = selectedStopId ? STOP_GROUP_BY_KEY.get(selectedStopId) || null : autoStop?.stop || null;
   const stopIdStr = stop?.id != null ? String(stop.id) : null;
-  const stopDistance =
-    stop && position ? haversineMeters(position.lat, position.lon, stop.lat, stop.lon) : null;
+  const stopDistance = stop && position ? distanceToGroup(stop, position) : null;
 
   const directionGroups = useMemo(() => directionGroupsForStop(stop), [stop]);
   const directionOptions = useMemo(
@@ -263,9 +322,11 @@ export default function NeredeLiveModal({
   }, []);
 
   const loadDirection = useCallback(
-    async (targetStop, targetDir, { silent = false, soft = false } = {}) => {
-      if (!targetStop || !targetDir) return;
-      const key = `${targetStop.id}_${targetDir.key}`;
+    async (targetDir, { silent = false, soft = false } = {}) => {
+      if (!targetDir) return;
+      const targetStop = resolveTargetStop(targetDir, positionRef.current);
+      if (!targetStop) return;
+      const key = `${targetDir.groupId}_${targetDir.key}`;
       const dirIdx = Number(targetDir.direction);
       if (silent) {
         if (silentInFlightRef.current) return;
@@ -389,15 +450,14 @@ export default function NeredeLiveModal({
 
   // Seçili durak + yön için 5 saniyede bir yaklaşan araçları yenile.
   useEffect(() => {
-    const key =
-      isOpen && stop && selectedDir ? `${stop.id}_${selectedDir.key}` : null;
+    const key = isOpen && selectedDir ? `${selectedDir.groupId}_${selectedDir.key}` : null;
     activeLoadKeyRef.current = key;
     if (!key) return undefined;
     // oxlint-disable-next-line react/set-state-in-effect
-    loadDirection(stop, selectedDir);
-    const timer = setInterval(() => loadDirection(stop, selectedDir, { silent: true }), 5000);
+    loadDirection(selectedDir);
+    const timer = setInterval(() => loadDirection(selectedDir, { silent: true }), 5000);
     return () => clearInterval(timer);
-  }, [isOpen, stop, selectedDir, loadDirection]);
+  }, [isOpen, selectedDir, loadDirection]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -416,23 +476,27 @@ export default function NeredeLiveModal({
 
   const pickerStops = useMemo(() => {
     const q = normalize(stopQuery.trim());
-    const list = q
-      ? ALL_STOPS.filter((s) => normalize(s.fullName || s.name).includes(q))
-      : ALL_STOPS;
-    return list
-      .map((s) => ({
-        stop: s,
-        dist: position ? haversineMeters(position.lat, position.lon, s.lat, s.lon) : null
-      }))
+    return STOP_GROUPS.map((group) => {
+      const names = [group.name, ...group.members.map((m) => m.fullName || m.name)].map(normalize);
+      const score = !q
+        ? 0
+        : names.some((name) => name.startsWith(q))
+          ? 0
+          : names.some((name) => name.includes(q))
+            ? 1
+            : 2;
+      return {
+        stop: group,
+        dist: position ? distanceToGroup(group, position) : null,
+        score
+      };
+    })
+      .filter((entry) => !q || entry.score < 2)
       .sort((a, b) => {
-        if (q) {
-          const ai = normalize(a.stop.name).indexOf(q) >= 0 ? 0 : 1;
-          const bi = normalize(b.stop.name).indexOf(q) >= 0 ? 0 : 1;
-          if (ai !== bi) return ai - bi;
-        } else if (a.dist != null && b.dist != null) {
-          return a.dist - b.dist;
-        } else if ((a.dist != null) !== (b.dist != null)) {
-          return a.dist != null ? -1 : 1;
+        if (q && a.score !== b.score) return a.score - b.score;
+        if (!q) {
+          if (a.dist != null && b.dist != null) return a.dist - b.dist;
+          if ((a.dist != null) !== (b.dist != null)) return a.dist != null ? -1 : 1;
         }
         return a.stop.name.localeCompare(b.stop.name, 'tr');
       });
@@ -753,7 +817,7 @@ export default function NeredeLiveModal({
                     <button
                       type="button"
                       className="nerede-refresh-btn"
-                      onClick={() => loadDirection(stop, selectedDir, { soft: true })}
+                      onClick={() => loadDirection(selectedDir, { soft: true })}
                       disabled={loading}
                       aria-label="Yaklaşan araçları yenile"
                     >
@@ -789,7 +853,7 @@ export default function NeredeLiveModal({
                         <button
                           type="button"
                           className="nerede-retry-btn"
-                          onClick={() => loadDirection(stop, selectedDir)}
+                          onClick={() => loadDirection(selectedDir)}
                         >
                           Tekrar dene
                         </button>

@@ -94,25 +94,30 @@ const shortTerminalName = (value) => {
     .trim();
 };
 
-// Durakta duran hatları, her hattın o duraktan geçen yönleriyle gruplar.
-const directionGroupsForStop = (stop) => {
-  if (!stop?.id) return [];
-  const stopId = String(stop.id);
+// Durakta duran hatları, her hattın mantıksal duraktan geçen yönleriyle gruplar.
+const directionGroupsForStop = (stopGroup) => {
+  if (!stopGroup?.members?.length) return [];
   const groups = [];
   Object.values(etusLines).forEach((line) => {
     const directions = [];
     (line.directions || []).forEach((dir, idx) => {
       const ids = dir.stopIds || [];
-      if (!ids.some((sid) => String(sid) === stopId)) return;
+      const targetStops = stopGroup.members.filter((member) =>
+        ids.some((sid) => String(sid) === String(member.id))
+      );
+      if (!targetStops.length) return;
       const headSign = dir.headSign || '';
       directions.push({
         key: `${line.code}_${idx}`,
+        groupId: stopGroup.id,
         code: line.code,
         direction: String(idx),
         dirIdx: idx,
         dest: destOf(headSign) || `Hat ${line.code}`,
         headSignText: formatHeadSign(headSign),
-        color: getLineColor(line.code, line.color)
+        color: getLineColor(line.code, line.color),
+        targetStops,
+        targetStop: targetStops[0]
       });
     });
     if (!directions.length) return;
@@ -124,14 +129,14 @@ const directionGroupsForStop = (stop) => {
         endpoints.push(endpoint);
       }
     });
-    const stopNorm = normalize(stop.name);
+    const stopNorm = normalize(stopGroup.name);
     const stopIdx = endpoints.findIndex((ep) => {
       const epNorm = normalize(ep);
       return (
         epNorm === stopNorm ||
         stopNorm.includes(epNorm) ||
         epNorm.includes(stopNorm) ||
-        shortTerminalName(ep) === shortTerminalName(stop.name)
+        shortTerminalName(ep) === shortTerminalName(stopGroup.name)
       );
     });
     if (stopIdx > 0) {
@@ -141,7 +146,7 @@ const directionGroupsForStop = (stop) => {
     const title =
       endpoints.length > 1
         ? endpoints.slice(0, 2).map(shortTerminalName).join(' — ')
-        : shortTerminalName(endpoints[0] || stop.name);
+        : shortTerminalName(endpoints[0] || stopGroup.name);
 
     groups.push({
       key: line.code,
@@ -181,12 +186,66 @@ const ALL_STOPS = Object.values(allStopsDB).filter(
   (s) => s && Number.isFinite(s.lat) && Number.isFinite(s.lon)
 );
 
+// Aynı adlı durak kayıtları (ör. "1. Kent 1" / "1. Kent 2") tek mantıksal durağın yön platformlarıdır.
+const STOP_GROUPS = (() => {
+  const byName = new Map();
+  ALL_STOPS.forEach((member) => {
+    const key = normalize(member.name);
+    if (!byName.has(key)) {
+      byName.set(key, { id: key, name: member.name, members: [], routes: [] });
+    }
+    const group = byName.get(key);
+    group.members.push(member);
+    (member.routes || []).forEach((code) => {
+      if (!group.routes.includes(code)) group.routes.push(code);
+    });
+  });
+  return [...byName.values()];
+})();
+const STOP_GROUP_BY_KEY = new Map(STOP_GROUPS.map((group) => [group.id, group]));
+const STOP_GROUP_BY_STOP_ID = new Map();
+STOP_GROUPS.forEach((group) =>
+  group.members.forEach((member) => STOP_GROUP_BY_STOP_ID.set(String(member.id), group))
+);
+
+const distanceToGroup = (group, pos) => {
+  if (!group || !pos) return null;
+  let best = Infinity;
+  group.members.forEach((member) => {
+    const distance = haversineMeters(pos.lat, pos.lon, member.lat, member.lon);
+    if (distance < best) best = distance;
+  });
+  return Number.isFinite(best) ? best : null;
+};
+
 const findNearestStop = (pos) => {
   if (!pos) return null;
   let best = null;
-  ALL_STOPS.forEach((stop) => {
-    const distance = haversineMeters(pos.lat, pos.lon, stop.lat, stop.lon);
-    if (!best || distance < best.distance) best = { stop, distance };
+  STOP_GROUPS.forEach((group) => {
+    const distance = distanceToGroup(group, pos);
+    if (distance == null) return;
+    if (!best || distance < best.distance) best = { stop: group, distance };
+  });
+  return best;
+};
+
+const resolveTargetStop = (targetDir, pos) => {
+  if (!targetDir) return null;
+  const list = targetDir.targetStops?.length
+    ? targetDir.targetStops
+    : targetDir.targetStop
+      ? [targetDir.targetStop]
+      : [];
+  if (!list.length) return null;
+  if (list.length === 1 || !pos) return list[0];
+  let best = list[0];
+  let bestDistance = Infinity;
+  list.forEach((member) => {
+    const distance = haversineMeters(pos.lat, pos.lon, member.lat, member.lon);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = member;
+    }
   });
   return best;
 };
@@ -205,8 +264,10 @@ export default function NeredeScreen() {
   const { liveLocation, requestLocation } = useApp();
   const offline = useNetworkStatus();
 
-  const initialStopId =
-    params.stopId && allStopsDB[String(params.stopId)] ? String(params.stopId) : null;
+  const initialStopId = (() => {
+    const raw = Array.isArray(params.stopId) ? params.stopId[0] : params.stopId;
+    return raw != null ? STOP_GROUP_BY_STOP_ID.get(String(raw))?.id || null : null;
+  })();
   const [selectedStopId, setSelectedStopId] = useState(initialStopId);
   const [chosenDir, setChosenDir] = useState(null); // { stopId, key }
   const [dirQuery, setDirQuery] = useState('');
@@ -218,17 +279,19 @@ export default function NeredeScreen() {
   const [stopQuery, setStopQuery] = useState('');
   const silentInFlightRef = useRef(false);
   const activeLoadKeyRef = useRef(null);
+  const positionRef = useRef(liveLocation);
+
+  useEffect(() => {
+    positionRef.current = liveLocation;
+  }, [liveLocation]);
 
   const autoStop = useMemo(
     () => (liveLocation ? findNearestStop(liveLocation) : null),
     [liveLocation]
   );
-  const stop = selectedStopId ? allStopsDB[selectedStopId] : autoStop?.stop || null;
+  const stop = selectedStopId ? STOP_GROUP_BY_KEY.get(selectedStopId) || null : autoStop?.stop || null;
   const stopIdStr = stop?.id != null ? String(stop.id) : null;
-  const stopDistance =
-    stop && liveLocation
-      ? haversineMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon)
-      : null;
+  const stopDistance = stop && liveLocation ? distanceToGroup(stop, liveLocation) : null;
 
   const directionGroups = useMemo(() => directionGroupsForStop(stop), [stop]);
   const directionOptions = useMemo(
@@ -261,9 +324,11 @@ export default function NeredeScreen() {
     return matched;
   }, [directionGroups, dirQuery]);
 
-  const loadDirection = useCallback(async (targetStop, targetDir, silent = false, soft = false) => {
-    if (!targetStop || !targetDir) return;
-    const key = `${targetStop.id}_${targetDir.key}`;
+  const loadDirection = useCallback(async (targetDir, silent = false, soft = false) => {
+    if (!targetDir) return;
+    const targetStop = resolveTargetStop(targetDir, positionRef.current);
+    if (!targetStop) return;
+    const key = `${targetDir.groupId}_${targetDir.key}`;
     const dirIdx = Number(targetDir.direction);
     if (silent) {
       if (silentInFlightRef.current) return;
@@ -363,34 +428,38 @@ export default function NeredeScreen() {
 
   // Seçili durak + yön için 5 saniyede bir yaklaşan araçları yenile.
   useEffect(() => {
-    const key = isFocused && stop && selectedDir ? `${stop.id}_${selectedDir.key}` : null;
+    const key = isFocused && selectedDir ? `${selectedDir.groupId}_${selectedDir.key}` : null;
     activeLoadKeyRef.current = key;
     if (!key) return undefined;
     // oxlint-disable-next-line react/set-state-in-effect
-    loadDirection(stop, selectedDir);
-    const timer = setInterval(() => loadDirection(stop, selectedDir, true), 5000);
+    loadDirection(selectedDir);
+    const timer = setInterval(() => loadDirection(selectedDir, true), 5000);
     return () => clearInterval(timer);
-  }, [stop, selectedDir, isFocused, loadDirection]);
+  }, [selectedDir, isFocused, loadDirection]);
 
   const pickerStops = useMemo(() => {
     const q = normalize(stopQuery.trim());
-    const list = q
-      ? ALL_STOPS.filter((s) => normalize(s.fullName || s.name).includes(q))
-      : ALL_STOPS;
-    return list
-      .map((s) => ({
-        s,
-        dist: liveLocation ? haversineMeters(liveLocation.lat, liveLocation.lon, s.lat, s.lon) : null
-      }))
+    return STOP_GROUPS.map((group) => {
+      const names = [group.name, ...group.members.map((m) => m.fullName || m.name)].map(normalize);
+      const score = !q
+        ? 0
+        : names.some((name) => name.startsWith(q))
+          ? 0
+          : names.some((name) => name.includes(q))
+            ? 1
+            : 2;
+      return {
+        s: group,
+        dist: liveLocation ? distanceToGroup(group, liveLocation) : null,
+        score
+      };
+    })
+      .filter(({ score }) => !q || score < 2)
       .sort((a, b) => {
-        if (q) {
-          const ai = normalize(a.s.name).indexOf(q) >= 0 ? 0 : 1;
-          const bi = normalize(b.s.name).indexOf(q) >= 0 ? 0 : 1;
-          if (ai !== bi) return ai - bi;
-        } else if (a.dist != null && b.dist != null) {
-          return a.dist - b.dist;
-        } else if ((a.dist != null) !== (b.dist != null)) {
-          return a.dist != null ? -1 : 1;
+        if (q && a.score !== b.score) return a.score - b.score;
+        if (!q) {
+          if (a.dist != null && b.dist != null) return a.dist - b.dist;
+          if ((a.dist != null) !== (b.dist != null)) return a.dist != null ? -1 : 1;
         }
         return a.s.name.localeCompare(b.s.name, 'tr');
       });
@@ -432,12 +501,13 @@ export default function NeredeScreen() {
   };
 
   const openLiveMap = (dir) => {
+    const targetStop = dir ? resolveTargetStop(dir, liveLocation) : null;
     router.push({
       pathname: '/live-map',
       params: {
         ...(dir?.code ? { code: dir.code } : {}),
         ...(dir?.direction != null ? { direction: String(dir.direction) } : {}),
-        ...(stop?.id ? { stopId: String(stop.id) } : {})
+        ...(targetStop?.id ? { stopId: String(targetStop.id) } : {})
       }
     });
   };
@@ -711,7 +781,7 @@ export default function NeredeScreen() {
                         : 'Bağlanıyor…'}
                 </Text>
                 <Pressable
-                  onPress={() => loadDirection(stop, selectedDir, false, true)}
+                  onPress={() => loadDirection(selectedDir, false, true)}
                   style={({ pressed }) => [styles.refreshAction, pressed && styles.pressed]}
                   hitSlop={6}
                   accessibilityRole="button"
@@ -737,7 +807,7 @@ export default function NeredeScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={loading && updatedAt != null}
-                onRefresh={() => loadDirection(stop, selectedDir, false, true)}
+                onRefresh={() => loadDirection(selectedDir, false, true)}
                 tintColor={MUTED}
                 colors={[MUTED]}
               />
@@ -748,7 +818,7 @@ export default function NeredeScreen() {
             ) : error && updatedAt == null ? (
               <ErrorState
                 message={error}
-                onRetry={() => loadDirection(stop, selectedDir)}
+                onRetry={() => loadDirection(selectedDir)}
               />
             ) : hero ? (
               <>
@@ -981,7 +1051,7 @@ export default function NeredeScreen() {
               </Pressable>
 
               {pickerStops.map(({ s, dist }) => {
-                const selected = selectedStopId === s.id;
+                const selected = String(selectedStopId) === String(s.id);
                 const routeCodesOfStop = [...new Set(s.routes || [])].slice(0, 6);
                 return (
                   <Pressable
@@ -994,14 +1064,14 @@ export default function NeredeScreen() {
                     onPress={() => pickStop(String(s.id))}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={`${s.fullName || s.name}${dist != null ? `, ${Math.round(dist)} metre` : ''}`}
+                    accessibilityLabel={`${s.name}${dist != null ? `, ${Math.round(dist)} metre` : ''}`}
                   >
                     <View style={styles.pickerIcon}>
                       <MapPin size={15} color={selected ? MINT_BRIGHT : MUTED} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.pickerName} numberOfLines={1}>
-                        {s.fullName || s.name}
+                        {s.name}
                       </Text>
                       {routeCodesOfStop.length > 0 ? (
                         <Text style={styles.pickerSub} numberOfLines={1}>
