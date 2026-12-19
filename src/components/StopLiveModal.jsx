@@ -279,12 +279,12 @@ export default function StopLiveModal({ isOpen, onClose, userLocation }) {
     loadStop(stopId);
   }, [isOpen, stopId, loadStop]);
 
-  // 20 saniyede bir yenile
+  // 5 saniyede bir yenile
   useEffect(() => {
     if (!isOpen || !stopId) return undefined;
     const timer = setInterval(() => {
       loadStop(stopId, { silent: true });
-    }, 20000);
+    }, 5000);
     return () => clearInterval(timer);
   }, [isOpen, stopId, loadStop]);
 

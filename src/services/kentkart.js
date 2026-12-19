@@ -71,7 +71,8 @@ const kkGet = async (path, params = {}) => {
   // Aynı origin'deki proxy'ye gider (Vercel: api/kk.js, yerel: Vite middleware).
   // Böylece tarayıcı CORS/preflight dalgalanmalarından etkilenmeyiz.
   const res = await fetch(`/api/kk?path=${encodeURIComponent(path)}&${query}`, {
-    headers: headersFor(path)
+    headers: headersFor(path),
+    cache: 'no-store'
   });
   if (!res.ok) throw new Error(`http-${res.status}`);
   const json = await res.json();

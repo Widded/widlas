@@ -9,7 +9,7 @@ import {
   TextInput,
   View
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RefreshCw, MapPin, Search, X, ChevronRight } from 'lucide-react-native';
 
@@ -64,6 +64,7 @@ const ALL_STOPS = Object.values(allStopsDB).filter(
 export default function StopLiveScreen() {
   const { stopId: stopIdParam } = useLocalSearchParams();
   const router = useRouter();
+  const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { liveLocation, requestLocation, showToast } = useApp();
 
@@ -77,9 +78,14 @@ export default function StopLiveScreen() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [stopQuery, setStopQuery] = useState('');
   const offline = useNetworkStatus();
+  const silentInFlightRef = useRef(false);
 
   const loadStop = useCallback(async (targetStop, silent = false) => {
     if (!targetStop) return;
+    if (silent) {
+      if (silentInFlightRef.current) return;
+      silentInFlightRef.current = true;
+    }
     if (!silent) {
       setLoading(true);
       setError('');
@@ -191,7 +197,8 @@ export default function StopLiveScreen() {
           : 'Canlı veri alınamadı.'
       );
     } finally {
-      if (!silent) setLoading(false);
+      if (silent) silentInFlightRef.current = false;
+      else setLoading(false);
     }
   }, []);
 
@@ -216,13 +223,13 @@ export default function StopLiveScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stop, liveLocation]);
 
-  // Durak değişince yükle + 20 sn'de bir yenile
+  // Durak değişince yükle + odaktayken 5 sn'de bir sessiz yenile
   useEffect(() => {
-    if (!stop) return undefined;
+    if (!stop || !isFocused) return undefined;
     loadStop(stop);
-    const timer = setInterval(() => loadStop(stop, true), 20000);
+    const timer = setInterval(() => loadStop(stop, true), 5000);
     return () => clearInterval(timer);
-  }, [stop, loadStop]);
+  }, [stop, loadStop, isFocused]);
 
   const distanceToStop = distanceMeters(liveLocation, stop);
   const noLiveBus =

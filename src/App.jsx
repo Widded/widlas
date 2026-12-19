@@ -554,7 +554,7 @@ export default function App() {
     };
 
     load();
-    const timer = setInterval(load, 20000);
+    const timer = setInterval(load, 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -631,30 +631,36 @@ export default function App() {
     let cancelled = false;
     setNearbyEta([]);
 
-    getNearestBus({ stopId: stop.id, lat: stop.lat, lng: stop.lon })
-      .then((json) => {
-        if (cancelled) return;
-        const soonest = new Map();
-        (json.busList || []).forEach((bus) => {
-          const code = String(bus.displayRouteCode || '');
-          const eta = Number(bus.timeDiff);
-          if (!code || !Number.isFinite(eta) || eta < 0) return;
-          const prev = soonest.get(code);
-          if (prev == null || eta < prev) soonest.set(code, eta);
+    const load = () => {
+      if (document.visibilityState === 'hidden') return;
+      getNearestBus({ stopId: stop.id, lat: stop.lat, lng: stop.lon })
+        .then((json) => {
+          if (cancelled) return;
+          const soonest = new Map();
+          (json.busList || []).forEach((bus) => {
+            const code = String(bus.displayRouteCode || '');
+            const eta = Number(bus.timeDiff);
+            if (!code || !Number.isFinite(eta) || eta < 0) return;
+            const prev = soonest.get(code);
+            if (prev == null || eta < prev) soonest.set(code, eta);
+          });
+          setNearbyEta(
+            [...soonest.entries()]
+              .sort((a, b) => a[1] - b[1])
+              .slice(0, 2)
+              .map(([code, eta]) => ({ code, eta }))
+          );
+        })
+        .catch(() => {
+          // Sessiz yenilemede mevcut rozetler korunur.
         });
-        setNearbyEta(
-          [...soonest.entries()]
-            .sort((a, b) => a[1] - b[1])
-            .slice(0, 2)
-            .map(([code, eta]) => ({ code, eta }))
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setNearbyEta([]);
-      });
+    };
+    load();
+    const timer = setInterval(load, 5000);
 
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, [nearbyStop?.stop]);
 

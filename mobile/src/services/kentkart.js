@@ -14,7 +14,9 @@ const kkGet = async (path, params = {}) => {
     ...params
   }).toString();
 
-  const res = await fetch(`${API_ORIGIN}/api/kk?path=${encodeURIComponent(path)}&${query}`);
+  const res = await fetch(`${API_ORIGIN}/api/kk?path=${encodeURIComponent(path)}&${query}`, {
+    cache: 'no-store'
+  });
   if (!res.ok) throw new Error(`http-${res.status}`);
   const json = await res.json();
 

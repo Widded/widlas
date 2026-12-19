@@ -54,6 +54,7 @@ export default async function handler(req, res) {
     const { status, text } = await forward(routePath, url.searchParams, req);
     res.statusCode = status;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
     res.end(text);
   } catch {
     res.statusCode = 502;

@@ -369,12 +369,12 @@ export default function BusLiveModal({ isOpen, onClose, userLocation, initialLin
     loadLive(selectedCode, position, { stopId: chosenStopId, pickBest: true });
   }, [isOpen, selectedCode, position, chosenStopId, loadLive]);
 
-  // 20 saniyede bir otomatik yenile (seçili yönü korur)
+  // 5 saniyede bir otomatik yenile (seçili yönü korur)
   useEffect(() => {
     if (!isOpen || !selectedCode || !position) return undefined;
     const timer = setInterval(() => {
       loadLive(selectedCode, position, { silent: true, stopId: chosenStopId });
-    }, 20000);
+    }, 5000);
     return () => clearInterval(timer);
   }, [isOpen, selectedCode, position, chosenStopId, loadLive]);
 

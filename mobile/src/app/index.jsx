@@ -6,7 +6,7 @@ import {
   useWindowDimensions,
   View
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import {
@@ -52,6 +52,7 @@ const distanceMeters = (lat1, lon1, lat2, lon2) => {
 
 export default function HomeScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { height: winHeight } = useWindowDimensions();
   const {
@@ -99,40 +100,45 @@ export default function HomeScreen() {
   }, [liveLocation, routes]);
   const nearbyStop = nearbyStops[0] || null;
 
-  // En yakın durağın canlı ETA'sı (gelmezse statik hat rozetleri kalır)
+  // En yakın durağın canlı ETA'sı (gelmezse statik hat rozetleri kalır); odaktayken 5 sn'de bir yenilenir.
   useEffect(() => {
     const stop = nearbyStop?.stop;
-    if (!stop?.id || offline) {
+    if (!stop?.id || offline || !isFocused) {
       setNearbyEta([]);
       return undefined;
     }
     let cancelled = false;
     setNearbyEta([]);
-    getNearestBus({ stopId: stop.id, lat: stop.lat, lng: stop.lon })
-      .then((json) => {
-        if (cancelled) return;
-        const soonest = new Map();
-        (json.busList || []).forEach((bus) => {
-          const code = String(bus.displayRouteCode || '');
-          const eta = Number(bus.timeDiff);
-          if (!code || !Number.isFinite(eta) || eta < 0) return;
-          const prev = soonest.get(code);
-          if (prev == null || eta < prev) soonest.set(code, eta);
+    const load = () => {
+      getNearestBus({ stopId: stop.id, lat: stop.lat, lng: stop.lon })
+        .then((json) => {
+          if (cancelled) return;
+          const soonest = new Map();
+          (json.busList || []).forEach((bus) => {
+            const code = String(bus.displayRouteCode || '');
+            const eta = Number(bus.timeDiff);
+            if (!code || !Number.isFinite(eta) || eta < 0) return;
+            const prev = soonest.get(code);
+            if (prev == null || eta < prev) soonest.set(code, eta);
+          });
+          setNearbyEta(
+            [...soonest.entries()]
+              .sort((a, b) => a[1] - b[1])
+              .slice(0, 2)
+              .map(([code, eta]) => ({ code, eta }))
+          );
+        })
+        .catch(() => {
+          // Sessiz yenilemede mevcut rozetler korunur.
         });
-        setNearbyEta(
-          [...soonest.entries()]
-            .sort((a, b) => a[1] - b[1])
-            .slice(0, 2)
-            .map(([code, eta]) => ({ code, eta }))
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setNearbyEta([]);
-      });
+    };
+    load();
+    const timer = setInterval(load, 5000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [nearbyStop?.stop, offline]);
+  }, [nearbyStop?.stop, offline, isFocused]);
 
   const routeCoords = useMemo(() => {
     const geometries = [];

@@ -8,7 +8,7 @@ import {
   TextInput,
   View
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { Search, Bus, RefreshCw, ArrowLeftRight, ChevronRight } from 'lucide-react-native';
 
@@ -41,6 +41,7 @@ const LINES = Object.values(etusLines).sort((a, b) => {
 
 export default function LiveScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const [code, setCode] = useState(null);
   const [dirIdx, setDirIdx] = useState(0);
   const [query, setQuery] = useState('');
@@ -53,6 +54,7 @@ export default function LiveScreen() {
   const { liveLocation } = useApp();
   const offline = useNetworkStatus();
   const mapRef = useRef(null);
+  const inFlightRef = useRef(false);
 
   const line = code ? etusLines[code] : null;
   const dir = line?.directions?.[dirIdx] || line?.directions?.[0];
@@ -76,6 +78,8 @@ export default function LiveScreen() {
   const loadBuses = useCallback(
     async (silent = false) => {
       if (!code) return;
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
       if (!silent) {
         setLoading(true);
         setError('');
@@ -94,20 +98,22 @@ export default function LiveScreen() {
           );
         }
       } finally {
+        inFlightRef.current = false;
         if (!silent) setLoading(false);
       }
     },
     [code, dirIdx]
   );
 
+  // 5 sn'de bir sessiz yenile; sadece ekran odaktayken çalışır.
   useEffect(() => {
-    if (!code) return undefined;
+    if (!code || !isFocused) return undefined;
     setBuses([]);
     setUpdatedAt(null);
     loadBuses();
-    const timer = setInterval(() => loadBuses(true), 20000);
+    const timer = setInterval(() => loadBuses(true), 5000);
     return () => clearInterval(timer);
-  }, [code, dirIdx, loadBuses]);
+  }, [code, dirIdx, isFocused, loadBuses]);
 
   const fitPath = useCallback(() => {
     if (!mapReady || !mapRef.current || pathCoords.length < 2) return;
