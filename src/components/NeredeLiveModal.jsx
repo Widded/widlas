@@ -516,9 +516,13 @@ export default function NeredeLiveModal({
         .filter(Boolean)
         .join(' → ') || `${selectedDir.dest} yönü`
     : '';
+  // Otobüs konumu: güzergâhtaki toplam durağa göre kalan durak oranı (20 durakta 15 kaldıysa %25).
+  const routeStopCount = selectedDir
+    ? etusLines[selectedDir.code]?.directions?.[Number(selectedDir.direction)]?.stopIds?.length || 0
+    : 0;
   const heroProgress = hero
-    ? hero.stopDiff != null
-      ? Math.max(0.16, Math.min(0.84, 0.68 - hero.stopDiff * 0.14))
+    ? hero.stopDiff != null && routeStopCount > 0
+      ? Math.max(0.06, Math.min(0.94, 1 - hero.stopDiff / routeStopCount))
       : 0.5
     : 0.5;
 
