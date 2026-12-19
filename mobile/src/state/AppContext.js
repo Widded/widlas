@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking as RNLinking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Linking as RNLinking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import * as Linking from 'expo-linking';
 import { MapPin } from 'lucide-react-native';
@@ -37,6 +37,9 @@ export function AppProvider({ children }) {
   const toastTimer = useRef(null);
   const selectDestRef = useRef(null);
   const primerResolveRef = useRef(null);
+  const watchSubRef = useRef(null);
+  const watchStartingRef = useRef(false);
+  const unmountedRef = useRef(false);
 
   const showToast = useCallback((message, duration = 2800) => {
     setToast(message);
@@ -71,11 +74,50 @@ export function AppProvider({ children }) {
     );
   }, []);
 
+  // İzin verilmişse konum her zaman takip edilir (uygulama açılışı, izin sonrası, Ayarlar'dan dönüş).
+  const startLocationWatch = useCallback(async () => {
+    if (watchSubRef.current || watchStartingRef.current) return;
+    watchStartingRef.current = true;
+    try {
+      const perm = await Location.getForegroundPermissionsAsync();
+      if (perm.status !== 'granted') return;
+      const sub = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.Balanced, timeInterval: 4000, distanceInterval: 8 },
+        (loc) => {
+          setLiveLocation({ lat: loc.coords.latitude, lon: loc.coords.longitude });
+        }
+      );
+      if (unmountedRef.current || watchSubRef.current) sub.remove();
+      else watchSubRef.current = sub;
+    } catch {
+      // konum alınamadıysa sessizce geç
+    } finally {
+      watchStartingRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    startLocationWatch();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') startLocationWatch();
+    });
+    return () => {
+      unmountedRef.current = true;
+      sub.remove();
+      watchSubRef.current?.remove();
+      watchSubRef.current = null;
+    };
+  }, [startLocationWatch]);
+
   // Sistem izni pat diye çıkmasın: önce açıklama, sonra izin.
   // Reddedilmiş ve tekrar sorulamıyorsa Ayarlar'a yönlendir.
   const ensureLocationPermission = useCallback(async () => {
     let perm = await Location.getForegroundPermissionsAsync();
-    if (perm.status === 'granted') return true;
+    if (perm.status === 'granted') {
+      startLocationWatch();
+      return true;
+    }
 
     if (perm.status === 'undetermined' || perm.canAskAgain) {
       const proceed = await askLocationPrimer();
@@ -83,7 +125,10 @@ export function AppProvider({ children }) {
       perm = await Location.requestForegroundPermissionsAsync();
     }
 
-    if (perm.status === 'granted') return true;
+    if (perm.status === 'granted') {
+      startLocationWatch();
+      return true;
+    }
 
     if (!perm.canAskAgain) {
       openSettingsAlert();
@@ -91,7 +136,7 @@ export function AppProvider({ children }) {
       Alert.alert('Konum izni verilmedi', 'Bu özellik için konum iznine ihtiyaç var.');
     }
     return false;
-  }, [askLocationPrimer, openSettingsAlert]);
+  }, [askLocationPrimer, openSettingsAlert, startLocationWatch]);
 
   const requestLocation = useCallback(async () => {
     try {

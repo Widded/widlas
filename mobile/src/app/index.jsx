@@ -11,14 +11,12 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import * as Location from 'expo-location';
 import {
   Search,
   X,
   MapPin,
   Crosshair,
   History,
-  Menu,
   Bus,
   ChevronRight,
   ArrowLeftRight,
@@ -33,7 +31,6 @@ import { INITIAL_REGION, mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
-import MenuSheet from '../components/MenuSheet';
 import { OfflineBanner } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { colors, radius } from '../theme';
@@ -55,7 +52,6 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const {
     liveLocation,
-    setLiveLocation,
     fromLocation,
     toLocation,
     routes,
@@ -63,7 +59,6 @@ export default function HomeScreen() {
     loadingRoute,
     recentPlaces,
     requestLocation,
-    ensureLocationPermission,
     selectDestination,
     selectOrigin,
     setOriginToMyLocation,
@@ -78,8 +73,6 @@ export default function HomeScreen() {
   const [pickTarget, setPickTarget] = useState(null);
   const [nearbyEta, setNearbyEta] = useState([]);
   const [mapReady, setMapReady] = useState(false);
-  const [tracking, setTracking] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const offline = useNetworkStatus();
 
   const mapRef = useRef(null);
@@ -134,43 +127,6 @@ export default function HomeScreen() {
       cancelled = true;
     };
   }, [nearbyStop?.stop, offline]);
-
-  // Canlı konum takibi (konum butonu aç/kapa)
-  useEffect(() => {
-    if (!tracking) return undefined;
-    let cancelled = false;
-    let sub = null;
-
-    (async () => {
-      try {
-        const allowed = await ensureLocationPermission();
-        if (!allowed) {
-          if (!cancelled) setTracking(false);
-          return;
-        }
-        const subscription = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.Balanced,
-            timeInterval: 4000,
-            distanceInterval: 8
-          },
-          (loc) => {
-            if (cancelled) return;
-            setLiveLocation({ lat: loc.coords.latitude, lon: loc.coords.longitude });
-          }
-        );
-        if (cancelled) subscription.remove();
-        else sub = subscription;
-      } catch {
-        if (!cancelled) setTracking(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      sub?.remove();
-    };
-  }, [tracking, setLiveLocation, ensureLocationPermission]);
 
   const routeCoords = useMemo(() => {
     if (!activeRoute?.routeGeometry?.length) return [];
@@ -502,31 +458,13 @@ export default function HomeScreen() {
 
       {routes && <RouteSheet bottomInset={insets.bottom} />}
 
-      {!routes && !pickTarget && (
-        <View style={[styles.quickNav, { bottom: insets.bottom + 68 }]} pointerEvents="box-none">
-          <Pressable style={styles.quickNavBtn} onPress={() => router.push('/live')}>
-            <Bus size={14} color={colors.text} />
-            <Text style={styles.quickNavText}>Otobüs Nerede?</Text>
-          </Pressable>
-          <Pressable style={styles.quickNavBtn} onPress={() => router.push('/stop-live')}>
-            <MapPin size={14} color={colors.text} />
-            <Text style={styles.quickNavText}>Durakta Ne Var?</Text>
-          </Pressable>
-        </View>
-      )}
-
       {!routes && (
         <View style={[styles.bottomRow, { bottom: insets.bottom + 18 }]} pointerEvents="box-none">
           <Pressable
-            style={[styles.locateBtn, tracking && styles.locateBtnActive]}
+            style={styles.locateBtn}
             onPress={async () => {
-              if (tracking) {
-                setTracking(false);
-                return;
-              }
               const loc = liveLocation || (await requestLocation());
               if (!loc) return;
-              setTracking(true);
               mapRef.current?.animateToRegion(
                 {
                   latitude: loc.lat,
@@ -538,12 +476,24 @@ export default function HomeScreen() {
               );
             }}
           >
-            <Crosshair size={19} color={tracking ? colors.blue : colors.text} />
-            {tracking && <View style={styles.locateDot} />}
+            <Crosshair size={19} color={colors.text} />
           </Pressable>
-          <Pressable style={styles.menuBtn} onPress={() => setMenuOpen(true)}>
-            <Menu size={17} color={colors.text} />
-            <Text style={styles.menuBtnText}>Menü</Text>
+          <Pressable style={styles.mainNavBtn} onPress={() => router.push('/live')}>
+            <Bus size={17} color={colors.text} />
+            <Text style={styles.mainNavText}>Nerede</Text>
+          </Pressable>
+          <Pressable
+            style={styles.mainNavBtn}
+            onPress={() =>
+              router.push(
+                nearbyStop
+                  ? { pathname: '/stop-live', params: { stopId: nearbyStop.stop.id } }
+                  : '/stop-live'
+              )
+            }
+          >
+            <MapPin size={17} color={colors.text} />
+            <Text style={styles.mainNavText}>Durağım</Text>
           </Pressable>
         </View>
       )}
@@ -560,8 +510,6 @@ export default function HomeScreen() {
         onUseMyLocation={handleUseMyLocation}
         onPickOnMap={(target) => setPickTarget(target)}
       />
-
-      <MenuSheet visible={menuOpen} onClose={() => setMenuOpen(false)} />
     </View>
   );
 }
@@ -700,26 +648,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border
   },
   fitBtnText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
-  quickNav: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8
-  },
-  quickNavBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 38,
-    paddingHorizontal: 13,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(17, 21, 27, 0.94)',
-    borderWidth: 1,
-    borderColor: colors.border
-  },
-  quickNavText: { color: colors.text, fontSize: 12, fontWeight: '700' },
   bottomRow: {
     position: 'absolute',
     left: 0,
@@ -739,28 +667,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  locateBtnActive: { borderColor: 'rgba(96, 165, 250, 0.55)' },
-  locateDot: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.blue
-  },
-  menuBtn: {
+  mainNavBtn: {
+    minWidth: 112,
     height: 42,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(17, 21, 27, 0.94)',
     borderWidth: 1,
     borderColor: colors.border,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8
   },
-  menuBtnText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  mainNavText: { color: colors.text, fontSize: 13, fontWeight: '700' },
   userPuck: {
     width: 24,
     height: 24,
