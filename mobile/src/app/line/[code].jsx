@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +19,7 @@ import {
   Bus,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   LocateFixed,
   Map as MapIcon,
   RefreshCw
@@ -131,14 +134,81 @@ export default function LineDetailScreen() {
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
   const [saved, setSaved] = useState(false);
+  const [compact, setCompact] = useState(false);
   const { liveLocation } = useApp();
   const mapRef = useRef(null);
   const silentInFlightRef = useRef(false);
+  const compactRef = useRef(false);
+  const dragStartRef = useRef(0);
+  // oxlint-disable-next-line react/refs
+  const sheetOffset = useRef(new Animated.Value(0)).current;
 
   const dir = line?.directions?.[dirIdx] || line?.directions?.[0];
   const color = line ? getLineColor(line.code, line.color) : MINT_BRIGHT;
   const ink = getLineInk(color);
   const dirCount = line?.directions?.length || 1;
+  const expandedHeight = Math.max(
+    360,
+    Math.min(Math.round(windowHeight * 0.58), windowHeight - 230)
+  );
+  const compactHeight = Math.min(
+    expandedHeight,
+    154 + Math.max(insets.bottom, 8)
+  );
+  const maxOffset = Math.max(0, expandedHeight - compactHeight);
+
+  const animateSheet = useCallback(
+    (toCompact) => {
+      compactRef.current = toCompact;
+      setCompact(toCompact);
+      Animated.spring(sheetOffset, {
+        toValue: toCompact ? maxOffset : 0,
+        useNativeDriver: true,
+        bounciness: 2,
+        speed: 16
+      }).start();
+    },
+    [maxOffset, sheetOffset]
+  );
+
+  useEffect(() => {
+    sheetOffset.setValue(compactRef.current ? maxOffset : 0);
+  }, [maxOffset, sheetOffset]);
+
+  const panResponder = useMemo(
+    () =>
+      // oxlint-disable-next-line react/refs
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          Math.abs(gesture.dy) > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onMoveShouldSetPanResponderCapture: (_, gesture) =>
+          Math.abs(gesture.dy) > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onPanResponderGrant: () => {
+          dragStartRef.current = compactRef.current ? maxOffset : 0;
+          sheetOffset.stopAnimation((value) => {
+            dragStartRef.current = value;
+          });
+        },
+        onPanResponderMove: (_, gesture) => {
+          const next = Math.max(0, Math.min(maxOffset, dragStartRef.current + gesture.dy));
+          sheetOffset.setValue(next);
+        },
+        onPanResponderRelease: (_, gesture) => {
+          const current = Math.max(
+            0,
+            Math.min(maxOffset, dragStartRef.current + gesture.dy)
+          );
+          const shouldCompact = current > maxOffset * 0.42 || gesture.vy > 0.55;
+          animateSheet(shouldCompact);
+        },
+        onPanResponderTerminate: () => {
+          animateSheet(compactRef.current);
+        },
+        onPanResponderTerminationRequest: () => false
+      }),
+    [animateSheet, maxOffset, sheetOffset]
+  );
 
   const pathCoords = useMemo(
     () => (dir?.path || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
@@ -228,10 +298,15 @@ export default function LineDetailScreen() {
   const fit = useCallback(() => {
     if (!mapReady || !mapRef.current || pathCoords.length < 2) return;
     mapRef.current.fitToCoordinates(pathCoords, {
-      edgePadding: { top: 48, right: 36, bottom: 60, left: 36 },
+      edgePadding: {
+        top: insets.top + 78,
+        right: 36,
+        bottom: (compact ? compactHeight : expandedHeight) + 16,
+        left: 36
+      },
       animated: true
     });
-  }, [mapReady, pathCoords]);
+  }, [mapReady, pathCoords, compact, compactHeight, expandedHeight, insets.top]);
 
   useEffect(() => {
     fit();
@@ -325,12 +400,11 @@ export default function LineDetailScreen() {
     : loading
       ? 'Güncelleniyor…'
       : 'Bağlanıyor…';
-  const mapHeight = Math.max(250, Math.min(340, Math.round(windowHeight * 0.36)));
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/lines'));
 
   return (
     <View style={styles.root}>
-      <View style={{ paddingTop: insets.top + 8 }}>
+      <View style={[styles.headerOverlay, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
         <View style={styles.breadcrumbWrap}>
           <Text style={styles.breadcrumb}>Nerede? Hat Detayı</Text>
         </View>
@@ -360,7 +434,7 @@ export default function LineDetailScreen() {
         </View>
       </View>
 
-      <View style={[styles.mapWrap, { height: mapHeight }]}>
+      <View style={styles.mapWrap}>
         <MapView
           ref={mapRef}
           style={styles.map}
@@ -462,45 +536,112 @@ export default function LineDetailScreen() {
             </>
           )}
         </MapView>
-        <Pressable
-          style={({ pressed }) => [styles.recenterBtn, pressed && styles.pressed]}
-          onPress={recenter}
-          accessibilityRole="button"
-          accessibilityLabel="Haritayı konumuma ortala"
+        <Animated.View
+          style={[
+            styles.recenterWrap,
+            {
+              bottom: expandedHeight + 14,
+              transform: [{ translateY: sheetOffset }]
+            }
+          ]}
         >
-          <LocateFixed size={19} color={MINT_BRIGHT} />
-        </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.recenterBtn, pressed && styles.pressed]}
+            onPress={recenter}
+            accessibilityRole="button"
+            accessibilityLabel="Haritayı konumuma ortala"
+          >
+            <LocateFixed size={19} color={MINT_BRIGHT} />
+          </Pressable>
+        </Animated.View>
       </View>
 
-      <View style={styles.sheet}>
-        <View style={styles.handle} />
-
-        <View style={styles.lineHeader}>
-          <View style={[styles.badge, { backgroundColor: color }]}>
-            <Text style={[styles.badgeText, { color: ink }]}>{line.code}</Text>
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.lineTitle} numberOfLines={1}>
-              {title}
-            </Text>
-            <Text style={styles.lineMeta}>{metaText}</Text>
-          </View>
+      <Animated.View
+        style={[
+          styles.sheet,
+          { height: expandedHeight, transform: [{ translateY: sheetOffset }] }
+        ]}
+      >
+        <View {...panResponder.panHandlers}>
           <Pressable
-            style={({ pressed }) => [styles.bookmarkBtn, pressed && styles.pressed]}
-            onPress={toggleSaved}
+            style={styles.handleHit}
+            onPress={() => animateSheet(!compact)}
+            hitSlop={8}
             accessibilityRole="button"
-            accessibilityState={{ selected: saved }}
-            accessibilityLabel={saved ? 'Hattı kaydedilenlerden çıkar' : 'Hattı kaydet'}
+            accessibilityLabel={compact ? 'Alt kartı genişlet' : 'Alt kartı daralt'}
           >
-            <Bookmark
-              size={18}
-              color={saved ? MINT_BRIGHT : MUTED}
-              fill={saved ? MINT_BRIGHT : 'transparent'}
-            />
+            <View style={styles.handle} />
           </Pressable>
+
+          <View style={styles.lineHeader}>
+            <View style={[styles.badge, { backgroundColor: color }]}>
+              <Text style={[styles.badgeText, { color: ink }]}>{line.code}</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.lineTitle} numberOfLines={1}>
+                {title}
+              </Text>
+              <Text style={styles.lineMeta}>{metaText}</Text>
+            </View>
+            <Pressable
+              style={({ pressed }) => [styles.bookmarkBtn, pressed && styles.pressed]}
+              onPress={toggleSaved}
+              accessibilityRole="button"
+              accessibilityState={{ selected: saved }}
+              accessibilityLabel={saved ? 'Hattı kaydedilenlerden çıkar' : 'Hattı kaydet'}
+            >
+              <Bookmark
+                size={18}
+                color={saved ? MINT_BRIGHT : MUTED}
+                fill={saved ? MINT_BRIGHT : 'transparent'}
+              />
+            </Pressable>
+          </View>
         </View>
 
-        {line.directions?.length > 1 && (
+        {compact ? (
+          <View {...panResponder.panHandlers}>
+            <Pressable
+              style={({ pressed }) => [styles.compactCard, pressed && styles.stopRowPressed]}
+              onPress={() => animateSheet(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Tüm durakları göster"
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={styles.compactStatusRow}>
+                  <View
+                    style={[
+                      styles.statusDot,
+                      error && updatedAt == null && styles.statusDotWarn
+                    ]}
+                  />
+                  <Text style={styles.compactActive}>{mapBuses.length} aktif araç</Text>
+                  {updatedAt ? (
+                    <Text style={styles.compactTime}>· {fmtTime(updatedAt)}</Text>
+                  ) : null}
+                </View>
+                <Text style={styles.compactNearest} numberOfLines={1}>
+                  {nearest
+                    ? `En yakın: ${nearest.stop.name} · ${fmtDist(nearest.distance)}${
+                        nearestArrival
+                          ? ` · ${Math.max(
+                              1,
+                              Math.round(Number(nearestArrival.eta) || 0)
+                            )} dk`
+                          : ''
+                      }`
+                    : `${destOf(dir?.headSign)} Yönü · ${stopsCount} durak`}
+                </Text>
+              </View>
+              <View style={styles.compactExpand}>
+                <Text style={styles.compactExpandText}>Duraklar</Text>
+                <ChevronUp size={16} color={MINT_BRIGHT} />
+              </View>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            {line.directions?.length > 1 && (
           <View style={styles.dirSwitch}>
             {line.directions.map((d, idx) => {
               const active = dirIdx === idx;
@@ -655,7 +796,9 @@ export default function LineDetailScreen() {
             </View>
           )}
         </ScrollView>
-      </View>
+          </>
+        )}
+      </Animated.View>
     </View>
   );
 }
@@ -664,8 +807,27 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: BG },
   pressed: { opacity: 0.82 },
 
-  breadcrumbWrap: { paddingHorizontal: 18 },
-  breadcrumb: { color: MUTED, fontSize: 13, fontWeight: '600' },
+  breadcrumbWrap: { paddingHorizontal: 16, alignItems: 'flex-start' },
+  breadcrumb: {
+    color: TEXT,
+    fontSize: 12.5,
+    fontWeight: '600',
+    backgroundColor: 'rgba(7,13,11,0.8)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    overflow: 'hidden'
+  },
+
+  headerOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10
+  },
 
   topbar: {
     flexDirection: 'row',
@@ -680,9 +842,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(7,13,11,0.82)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0
@@ -691,9 +853,9 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.055)',
+    backgroundColor: 'rgba(7,13,11,0.82)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.075)',
+    borderColor: 'rgba(255,255,255,0.08)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
@@ -703,7 +865,11 @@ const styles = StyleSheet.create({
   notFound: { flex: 1, color: TEXT, fontSize: 16, fontWeight: '700' },
 
   mapWrap: {
-    width: '100%',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     overflow: 'hidden',
     backgroundColor: '#0D1311'
   },
@@ -747,10 +913,12 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: BG
   },
-  recenterBtn: {
+  recenterWrap: {
     position: 'absolute',
     right: 14,
-    bottom: 38,
+    zIndex: 12
+  },
+  recenterBtn: {
     width: 42,
     height: 42,
     borderRadius: 21,
@@ -762,8 +930,11 @@ const styles = StyleSheet.create({
   },
 
   sheet: {
-    flex: 1,
-    marginTop: -22,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     borderTopWidth: 1,
@@ -771,15 +942,24 @@ const styles = StyleSheet.create({
     backgroundColor: BG,
     paddingHorizontal: 16,
     paddingTop: 8,
-    overflow: 'hidden'
+    overflow: 'hidden',
+    elevation: 18,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: -4 }
+  },
+  handleHit: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    paddingTop: 2,
+    paddingBottom: 12
   },
   handle: {
     width: 42,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignSelf: 'center',
-    marginBottom: 12
+    backgroundColor: 'rgba(255,255,255,0.18)'
   },
 
   lineHeader: {
@@ -864,6 +1044,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingVertical: 4
   },
+
+  compactCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD
+  },
+  compactStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  compactActive: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
+  compactTime: { color: SUBTLE, fontSize: 12, fontWeight: '500' },
+  compactNearest: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 4 },
+  compactExpand: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
+  compactExpandText: { color: MINT_BRIGHT, fontSize: 12, fontWeight: '700' },
 
   stopsHead: {
     flexDirection: 'row',
