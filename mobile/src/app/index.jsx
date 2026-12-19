@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -18,8 +18,7 @@ import {
   History,
   Bus,
   ChevronRight,
-  ArrowLeftRight,
-  Bookmark
+  ArrowLeftRight
 } from 'lucide-react-native';
 
 import { allStopsDB } from '../../src/data/db';
@@ -50,6 +49,7 @@ const distanceMeters = (lat1, lon1, lat2, lon2) => {
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { height: winHeight } = useWindowDimensions();
   const {
     liveLocation,
     fromLocation,
@@ -64,7 +64,6 @@ export default function HomeScreen() {
     setOriginToMyLocation,
     swapLocations,
     clearRoute,
-    saveDestination,
     showToast
   } = useApp();
 
@@ -137,10 +136,10 @@ export default function HomeScreen() {
   const fitRoute = useCallback(() => {
     if (!mapRef.current || !mapReady || !routeCoords.length) return;
     mapRef.current.fitToCoordinates(routeCoords, {
-      edgePadding: { top: 150, right: 40, bottom: 420, left: 40 },
+      edgePadding: { top: 120, right: 36, bottom: Math.round(winHeight * 0.54), left: 36 },
       animated: true
     });
-  }, [mapReady, routeCoords]);
+  }, [mapReady, routeCoords, winHeight]);
 
   useEffect(() => {
     fitRoute();
@@ -309,26 +308,26 @@ export default function HomeScreen() {
       <View style={[styles.topWrap, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
         {offline && <OfflineBanner />}
         {routes && activeRoute ? (
-          <View style={styles.routeHeader}>
-            <Pressable style={styles.routeChip} onPress={() => openSearch('from')}>
-              <View style={[styles.chipDot, { backgroundColor: colors.text }]} />
-              <Text style={styles.routeChipText} numberOfLines={1}>
-                {fromLocation?.name || 'Başlangıç'}
-              </Text>
-            </Pressable>
-            <Pressable style={styles.swapBtn} onPress={swapLocations} hitSlop={6}>
-              <ArrowLeftRight size={13} color={colors.muted} />
-            </Pressable>
-            <Pressable style={styles.routeChip} onPress={() => openSearch('to')}>
-              <View style={[styles.chipDot, { backgroundColor: '#F87171' }]} />
-              <Text style={styles.routeChipText} numberOfLines={1}>
-                {toLocation?.name || 'Varış'}
-              </Text>
-              <Pressable onPress={saveDestination} hitSlop={6}>
-                <Bookmark size={12} color={colors.muted} />
+          <View style={styles.routeTopCard}>
+            <View style={styles.routeLines}>
+              <Pressable style={styles.routeLine} onPress={() => openSearch('from')}>
+                <View style={styles.routeDot} />
+                <Text style={styles.routeLineText} numberOfLines={1}>
+                  {fromLocation?.name || 'Kalkış noktası'}
+                </Text>
               </Pressable>
+              <View style={styles.routeLineDivider} />
+              <Pressable style={styles.routeLine} onPress={() => openSearch('to')}>
+                <View style={[styles.routeDot, { backgroundColor: '#F87171' }]} />
+                <Text style={styles.routeLineText} numberOfLines={1}>
+                  {toLocation?.name || 'Varış noktası'}
+                </Text>
+              </Pressable>
+            </View>
+            <Pressable style={styles.routeIconBtn} onPress={swapLocations} hitSlop={6}>
+              <ArrowLeftRight size={16} color={colors.text} />
             </Pressable>
-            <Pressable style={styles.closeRouteBtn} onPress={clearRoute} hitSlop={8}>
+            <Pressable style={styles.routeIconBtn} onPress={clearRoute} hitSlop={6}>
               <X size={17} color={colors.text} />
             </Pressable>
           </View>
@@ -348,15 +347,6 @@ export default function HomeScreen() {
               accessibilityLabel="Son aramalar"
             >
               <History size={20} color={colors.text} />
-            </Pressable>
-          </View>
-        )}
-
-        {routes && activeRoute && (
-          <View style={styles.routeToolsRow} pointerEvents="box-none">
-            <Pressable style={styles.fitBtn} onPress={fitRoute}>
-              <Crosshair size={14} color={colors.text} />
-              <Text style={styles.fitBtnText}>Rotaya sığdır</Text>
             </Pressable>
           </View>
         )}
@@ -539,38 +529,28 @@ const styles = StyleSheet.create({
   },
   searchDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#F87171' },
   searchText: { flex: 1, color: colors.text, fontSize: 15, fontWeight: '600' },
-  routeHeader: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  routeChip: {
-    flex: 1,
-    height: 46,
-    borderRadius: 15,
-    backgroundColor: 'rgba(17, 21, 27, 0.94)',
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
+  routeTopCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6
-  },
-  chipDot: { width: 8, height: 8, borderRadius: 4 },
-  routeChipText: { flex: 1, color: colors.text, fontSize: 11.5, fontWeight: '600' },
-  swapBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    gap: 6,
+    paddingLeft: 12,
+    paddingRight: 8,
+    paddingVertical: 5,
+    borderRadius: 18,
     backgroundColor: 'rgba(17, 21, 27, 0.94)',
     borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center'
+    borderColor: colors.border
   },
-  closeRouteBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(17, 21, 27, 0.94)',
-    borderWidth: 1,
-    borderColor: colors.border,
+  routeLines: { flex: 1, minWidth: 0 },
+  routeLine: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7 },
+  routeLineDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 16 },
+  routeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.text },
+  routeLineText: { flex: 1, color: colors.text, fontSize: 12.5, fontWeight: '600' },
+  routeIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -628,19 +608,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border
   },
   loadingText: { color: colors.text, fontSize: 12.5, fontWeight: '600' },
-  routeToolsRow: { flexDirection: 'row' },
-  fitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 34,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(17, 21, 27, 0.94)',
-    borderWidth: 1,
-    borderColor: colors.border
-  },
-  fitBtnText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
   bottomRow: {
     position: 'absolute',
     left: 0,
