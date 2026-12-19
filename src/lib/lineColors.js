@@ -28,3 +28,26 @@ const LINE_COLORS = {
 
 export const getLineColor = (code, fallback = '#0D9488') =>
   LINE_COLORS[code] || fallback || '#0D9488';
+
+// Hat rengi üzerine okunaklı (siyah/beyaz) yazı rengi seç.
+const relLuminance = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  const channel = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * channel((n >> 16) & 255) +
+    0.7152 * channel((n >> 8) & 255) +
+    0.0722 * channel(n & 255)
+  );
+};
+
+export const getLineInk = (hex) => {
+  const L = relLuminance(hex);
+  const white = 1.05 / (L + 0.05);
+  const dark = (L + 0.05) / (0.05 + 0.0035);
+  return dark >= white ? '#0A0D12' : '#FFFFFF';
+};

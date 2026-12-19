@@ -446,7 +446,7 @@ export default function BusLiveModal({ isOpen, onClose, userLocation, initialLin
         <div className="bus-live-header">
           <div className="bus-live-heading">
             <span className="bus-live-eyebrow">Kentkart · canlı</span>
-            <h2 className="bus-live-title">Otobüs Nerede?</h2>
+            <h2 className="bus-live-title">Canlı Harita</h2>
           </div>
           <button className="search-modal-close-btn" onClick={onClose} aria-label="Kapat" title="Kapat">
             <X size={17} />

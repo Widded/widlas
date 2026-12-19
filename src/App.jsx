@@ -21,6 +21,7 @@ import FaresModal from './components/FaresModal';
 import SavedPlacesModal from './components/SavedPlacesModal';
 import HomeMenuModal from './components/HomeMenuModal';
 import BusLiveModal from './components/BusLiveModal';
+import NeredeLiveModal from './components/NeredeLiveModal';
 import StopLiveModal from './components/StopLiveModal';
 import ShareLocationModal from './components/ShareLocationModal';
 import WalkGuidance from './components/WalkGuidance';
@@ -70,6 +71,7 @@ export default function App() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [busLiveOpen, setBusLiveOpen] = useState(false);
   const [liveVehicles, setLiveVehicles] = useState(null); // { code, color, vehicles, updatedAt }
+  const [neredeOpen, setNeredeOpen] = useState(false);
   const [stopLiveOpen, setStopLiveOpen] = useState(false);
 
   // Home: son hedefler + en yakın durak (konum varsa)
@@ -865,7 +867,7 @@ export default function App() {
               <button
                 type="button"
                 className="home-nearby-card"
-                onClick={() => setStopLiveOpen(true)}
+                onClick={() => setNeredeOpen(true)}
                 aria-label={`En yakın durak: ${nearbyStop.stop.name}`}
               >
                 <span className="home-nearby-icon">
@@ -1118,6 +1120,21 @@ export default function App() {
         userLocation={liveLocation}
       />
 
+      {/* 8d. Nerede? varış panosu */}
+      <NeredeLiveModal
+        isOpen={neredeOpen}
+        onClose={() => setNeredeOpen(false)}
+        userLocation={liveLocation}
+        onShowLiveVehicles={(row) => {
+          setNeredeOpen(false);
+          handleShowVehicles(row);
+        }}
+        onOpenCanli={() => {
+          setNeredeOpen(false);
+          setBusLiveOpen(true);
+        }}
+      />
+
       {/* 9. Fares Modal */}
       <FaresModal
         isOpen={faresModalOpen}
@@ -1145,7 +1162,7 @@ export default function App() {
         onClose={() => setHomeMenuOpen(false)}
         onOpenBusLive={() => {
           setHomeMenuOpen(false);
-          setBusLiveOpen(true);
+          setNeredeOpen(true);
         }}
         onOpenStopLive={() => {
           setHomeMenuOpen(false);
