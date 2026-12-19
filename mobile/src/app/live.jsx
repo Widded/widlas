@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Bus,
   Check,
+  ChevronLeft,
   ChevronRight,
   Crosshair,
   LocateFixed,
@@ -25,18 +26,19 @@ import {
   X
 } from 'lucide-react-native';
 
-import ScreenHeader from '../components/ScreenHeader';
 import { OfflineBanner, ErrorState, SkeletonList } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
-import { etusLines, allStopsDB } from '../data/db';
+import { allStopsDB } from '../data/db';
 import { getNearestBus } from '../services/kentkart';
-import { getLineColor, getLineInk } from '../lib/lineColors';
 import { haversineMeters } from '../lib/liveEta';
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 
+const CARD_BG = '#141518';
+const CARD_INNER = '#1C1C20';
+const CARD_BORDER = 'rgba(255,255,255,0.07)';
+const MUTED = '#9A9AA2';
 const LIVE_GREEN = '#22C55E';
-const ACCENT_BLUE = '#93C5FD';
 
 const normalize = (v) =>
   String(v || '')
@@ -105,6 +107,7 @@ export default function NeredeScreen() {
   const [updatedAt, setUpdatedAt] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [stopQuery, setStopQuery] = useState('');
+  const [showAllOthers, setShowAllOthers] = useState(false);
   const silentInFlightRef = useRef(false);
 
   const autoStop = useMemo(
@@ -153,8 +156,7 @@ export default function NeredeScreen() {
           dest: destOf(head) || `Hat ${code}`,
           eta: Math.max(0, Math.round(etaRaw)),
           stopDiff,
-          plate: String(bus.plate || bus.plateNumber || '').trim(),
-          color: getLineColor(code, etusLines[code]?.color)
+          plate: String(bus.plate || bus.plateNumber || '').trim()
         });
       });
       parsed.sort(
@@ -220,6 +222,7 @@ export default function NeredeScreen() {
 
   const pickStop = (id) => {
     setSelectedStopId(id);
+    setShowAllOthers(false);
     setPickerOpen(false);
     setStopQuery('');
   };
@@ -237,27 +240,44 @@ export default function NeredeScreen() {
 
   const hero = rows[0] || null;
   const others = rows.slice(1);
+  const visibleOthers = showAllOthers ? others : others.slice(0, 2);
   const initialLoading = loading && updatedAt == null && !error;
   const routeCodes = stop ? [...new Set(stop.routes || [])] : [];
+  const progress = hero
+    ? hero.stopDiff != null
+      ? Math.max(0.16, Math.min(0.86, 1 - hero.stopDiff / 12))
+      : 0.5
+    : 0.5;
 
   return (
     <View style={styles.root}>
-      <ScreenHeader
-        title="Nerede?"
-        subtitle="OTOBÜS VARIŞ PANOSU"
-        right={
-          <Pressable
-            style={({ pressed }) => [styles.liveMapBtn, pressed && styles.pressed]}
-            onPress={() => openLiveMap(null)}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel="Canlı araç haritasını aç"
-          >
-            <MapIcon size={15} color={colors.text} />
-            <Text style={styles.liveMapBtnText}>Canlı</Text>
-          </Pressable>
-        }
-      />
+      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+        <Pressable
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+          style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityLabel="Geri"
+        >
+          <ChevronLeft size={24} color={colors.text} />
+        </Pressable>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.headerTitle}>Nerede?</Text>
+          <Text style={styles.headerSub}>Otobüs varışlarını takip et</Text>
+        </View>
+        <Pressable
+          onPress={() => (stop ? loadStop(stop, false, true) : requestLocation())}
+          style={({ pressed }) => [styles.headerBtn, pressed && styles.pressed]}
+          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel="Yaklaşan araçları yenile"
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={colors.text} />
+          ) : (
+            <RefreshCw size={20} color={colors.text} />
+          )}
+        </Pressable>
+      </View>
 
       {offline ? (
         <View style={styles.offlineWrap}>
@@ -269,7 +289,7 @@ export default function NeredeScreen() {
         <View style={styles.locationWrap}>
           <View style={styles.locationCard}>
             <View style={styles.locationIcon}>
-              <MapPin size={24} color={ACCENT_BLUE} />
+              <MapPin size={24} color="#E4E4E7" />
             </View>
             <Text style={styles.locationTitle}>Bulunduğun durağı seç</Text>
             <Text style={styles.locationSub}>
@@ -305,36 +325,33 @@ export default function NeredeScreen() {
             accessibilityLabel={`Durak: ${stop.name}. Durak değiştir`}
           >
             <View style={styles.stopPin}>
-              <MapPin size={19} color={ACCENT_BLUE} />
+              <MapPin size={23} color="#F4F4F5" />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.stopEyebrow}>
-                {selectedStopId ? 'SEÇİLİ DURAK' : 'EN YAKIN DURAK'}
+                {selectedStopId ? 'Seçili Durak' : 'En Yakın Durak'}
               </Text>
               <Text style={styles.stopName} numberOfLines={1}>
                 {stop.name}
               </Text>
               <Text style={styles.stopSub} numberOfLines={1}>
-                {stopDistance != null ? `${fmtDist(stopDistance)} uzakta · ` : ''}
+                {stopDistance != null ? `${fmtDist(stopDistance)} uzaklıkta · ` : ''}
                 Değiştirmek için dokun
               </Text>
             </View>
-            <View style={styles.stopChangeChip}>
-              <Text style={styles.stopChangeText}>Değiştir</Text>
-              <ChevronRight size={15} color={colors.muted} />
-            </View>
+            <ChevronRight size={20} color={MUTED} />
           </Pressable>
 
           <ScrollView
             style={{ flex: 1 }}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={[styles.board, { paddingBottom: insets.bottom + 24 }]}
+            contentContainerStyle={[styles.board, { paddingBottom: insets.bottom + 28 }]}
             refreshControl={
               <RefreshControl
                 refreshing={loading && updatedAt != null}
                 onRefresh={() => loadStop(stop, false, true)}
-                tintColor={colors.muted}
-                colors={[colors.muted]}
+                tintColor={MUTED}
+                colors={[MUTED]}
               />
             }
           >
@@ -348,19 +365,6 @@ export default function NeredeScreen() {
                     ? 'Otobüsler getiriliyor…'
                     : 'Bağlanıyor…'}
               </Text>
-              <Pressable
-                style={({ pressed }) => [styles.refreshBtn, pressed && styles.refreshBtnPressed]}
-                onPress={() => loadStop(stop, false, true)}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel="Yaklaşan araçları yenile"
-              >
-                {loading ? (
-                  <ActivityIndicator size="small" color={colors.muted} />
-                ) : (
-                  <RefreshCw size={16} color={colors.muted} />
-                )}
-              </Pressable>
             </View>
 
             {error && updatedAt != null ? (
@@ -373,26 +377,14 @@ export default function NeredeScreen() {
               <ErrorState message={error} onRetry={() => loadStop(stop)} />
             ) : hero ? (
               <>
-                <Pressable
-                  style={({ pressed }) => [styles.heroCard, pressed && styles.heroPressed]}
-                  onPress={() => openLiveMap(hero)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${hero.code} ${hero.dest}, ${
-                    hero.eta <= 0 ? '1 dakikadan az' : `${hero.eta} dakika`
-                  }. Canlı haritada gör`}
-                >
+                <View style={styles.heroCard}>
                   <View style={styles.heroTop}>
-                    <View style={[styles.heroBadge, { backgroundColor: hero.color }]}>
-                      <Text style={[styles.heroBadgeText, { color: getLineInk(hero.color) }]}>
-                        {hero.code}
-                      </Text>
+                    <View style={styles.heroBadge}>
+                      <Text style={styles.heroBadgeText}>{hero.code}</Text>
                     </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.heroEyebrow}>YAKLAŞAN İLK ARAÇ</Text>
-                      <Text style={styles.heroDest} numberOfLines={2}>
-                        {hero.dest}
-                      </Text>
-                    </View>
+                    <Text style={styles.heroDest} numberOfLines={2}>
+                      {hero.dest}
+                    </Text>
                     <View style={styles.heroEtaBox}>
                       <Text style={styles.heroEtaNum}>
                         {hero.eta <= 0 ? '<1' : hero.eta}
@@ -400,27 +392,68 @@ export default function NeredeScreen() {
                       <Text style={styles.heroEtaUnit}>dk</Text>
                     </View>
                   </View>
-                  <View style={styles.heroMetaRow}>
-                    <Text style={styles.heroMeta} numberOfLines={1}>
-                      {[stopsTextOf(hero.stopDiff), hero.plate].filter(Boolean).join(' · ')}
-                    </Text>
+
+                  <View style={styles.trackBlock}>
+                    <View style={styles.track}>
+                      <View style={styles.trackBase} />
+                      <View style={[styles.trackFill, { width: `${progress * 100}%` }]} />
+                      <View style={styles.trackDot} />
+                      <View
+                        style={[
+                          styles.trackBus,
+                          { left: `${progress * 100}%` }
+                        ]}
+                      >
+                        <Bus size={21} color="#F4F4F5" />
+                      </View>
+                    </View>
+                    <View style={styles.trackLabels}>
+                      <Text style={styles.trackLabel} numberOfLines={1}>
+                        {stopsTextOf(hero.stopDiff) || 'Otobüs yolda'}
+                      </Text>
+                      <Text style={styles.trackLabel}>Durağa varış</Text>
+                    </View>
                   </View>
-                  <View style={styles.heroAction}>
-                    <MapIcon size={15} color={ACCENT_BLUE} />
-                    <Text style={styles.heroActionText}>Canlı haritada gör</Text>
-                    <ChevronRight size={15} color={colors.muted} />
-                  </View>
-                </Pressable>
+
+                  <Pressable
+                    style={({ pressed }) => [styles.mapBtn, pressed && styles.mapBtnPressed]}
+                    onPress={() => openLiveMap(hero)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${hero.code} ${hero.dest}. Haritada gör`}
+                  >
+                    <MapIcon size={21} color="#F4F4F5" />
+                    <Text style={styles.mapBtnText}>Haritada gör</Text>
+                    <ChevronRight size={18} color={MUTED} />
+                  </Pressable>
+                </View>
 
                 {others.length > 0 ? (
                   <View style={styles.othersSection}>
                     <View style={styles.sectionHead}>
-                      <Text style={styles.sectionTitle}>SIRADAKİ ARAÇLAR</Text>
-                      <View style={styles.countPill}>
-                        <Text style={styles.countText}>{others.length}</Text>
-                      </View>
+                      <Text style={styles.sectionTitle}>Sıradaki Araçlar</Text>
+                      {others.length > 2 ? (
+                        <Pressable
+                          style={({ pressed }) => [styles.allBtn, pressed && styles.pressed]}
+                          onPress={() => setShowAllOthers((v) => !v)}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            showAllOthers ? 'Daha az araç göster' : 'Tüm araçları göster'
+                          }
+                        >
+                          <Text style={styles.allBtnText}>
+                            {showAllOthers ? 'Daha az' : 'Tümünü gör'}
+                          </Text>
+                          <ChevronRight
+                            size={17}
+                            color={MUTED}
+                            style={showAllOthers ? { transform: [{ rotate: '-90deg' }] } : null}
+                          />
+                        </Pressable>
+                      ) : null}
                     </View>
-                    {others.map((row) => (
+
+                    {visibleOthers.map((row) => (
                       <Pressable
                         key={row.key}
                         style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
@@ -428,12 +461,10 @@ export default function NeredeScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={`${row.code} ${row.dest}, ${
                           row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
-                        }. Canlı haritada gör`}
+                        }. Haritada gör`}
                       >
-                        <View style={[styles.badge, { backgroundColor: row.color }]}>
-                          <Text style={[styles.badgeText, { color: getLineInk(row.color) }]}>
-                            {row.code}
-                          </Text>
+                        <View style={styles.badge}>
+                          <Text style={styles.badgeText}>{row.code}</Text>
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={styles.rowDest} numberOfLines={1}>
@@ -445,10 +476,11 @@ export default function NeredeScreen() {
                           </Text>
                         </View>
                         <View style={styles.etaChip}>
-                          <Text style={styles.etaNum}>{row.eta <= 0 ? '<1' : row.eta}</Text>
-                          <Text style={styles.etaUnit}>dk</Text>
+                          <Text style={styles.etaChipText}>
+                            {row.eta <= 0 ? '<1' : row.eta} dk
+                          </Text>
                         </View>
-                        <ChevronRight size={16} color={colors.dim} />
+                        <ChevronRight size={19} color={MUTED} />
                       </Pressable>
                     ))}
                   </View>
@@ -458,7 +490,7 @@ export default function NeredeScreen() {
               <>
                 <View style={styles.emptyCard}>
                   <View style={styles.emptyIcon}>
-                    <Bus size={22} color={colors.muted} />
+                    <Bus size={22} color={MUTED} />
                   </View>
                   <Text style={styles.emptyTitle}>Yaklaşan araç yok</Text>
                   <Text style={styles.emptySub}>
@@ -468,29 +500,20 @@ export default function NeredeScreen() {
                 </View>
                 {routeCodes.length > 0 ? (
                   <View style={styles.routesBlock}>
-                    <Text style={styles.sectionTitle}>BU DURAKTAN GEÇEN HATLAR</Text>
+                    <Text style={styles.routesTitle}>Bu duraktan geçen hatlar</Text>
                     <View style={styles.routeChips}>
-                      {routeCodes.map((code) => {
-                        const c = getLineColor(code, etusLines[code]?.color);
-                        return (
-                          <Pressable
-                            key={code}
-                            style={({ pressed }) => [styles.routeChip, pressed && styles.pressed]}
-                            onPress={() => openLiveMap({ code, direction: undefined })}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${code} hattını canlı haritada gör`}
-                          >
-                            <View style={[styles.routeChipBadge, { backgroundColor: c }]}>
-                              <Text
-                                style={[styles.routeChipBadgeText, { color: getLineInk(c) }]}
-                              >
-                                {code}
-                              </Text>
-                            </View>
-                            <Text style={styles.routeChipText}>Canlı</Text>
-                          </Pressable>
-                        );
-                      })}
+                      {routeCodes.map((code) => (
+                        <Pressable
+                          key={code}
+                          style={({ pressed }) => [styles.routeChip, pressed && styles.pressed]}
+                          onPress={() => openLiveMap({ code, direction: undefined })}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${code} hattını haritada gör`}
+                        >
+                          <Text style={styles.routeChipCode}>{code}</Text>
+                          <Text style={styles.routeChipText}>Haritada gör</Text>
+                        </Pressable>
+                      ))}
                     </View>
                   </View>
                 ) : null}
@@ -538,13 +561,13 @@ export default function NeredeScreen() {
             </View>
 
             <View style={styles.modalSearch}>
-              <Search size={16} color={colors.muted} />
+              <Search size={16} color={MUTED} />
               <TextInput
                 style={styles.modalSearchInput}
                 value={stopQuery}
                 onChangeText={setStopQuery}
                 placeholder="Durak adı ara…"
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={MUTED}
                 autoCorrect={false}
                 autoCapitalize="none"
                 returnKeyType="search"
@@ -557,7 +580,7 @@ export default function NeredeScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Aramayı temizle"
                 >
-                  <X size={15} color={colors.muted} />
+                  <X size={15} color={MUTED} />
                 </Pressable>
               ) : null}
             </View>
@@ -579,7 +602,7 @@ export default function NeredeScreen() {
                 accessibilityLabel="Konumuma en yakın durak"
               >
                 <View style={[styles.pickerIcon, styles.pickerIconNearest]}>
-                  <LocateFixed size={15} color={ACCENT_BLUE} />
+                  <LocateFixed size={15} color="#E4E4E7" />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.pickerName}>Konumuma en yakın durak</Text>
@@ -607,7 +630,7 @@ export default function NeredeScreen() {
                     accessibilityLabel={`${s.name}${dist != null ? `, ${Math.round(dist)} metre` : ''}`}
                   >
                     <View style={styles.pickerIcon}>
-                      <MapPin size={15} color={selected ? '#86EFAC' : colors.muted} />
+                      <MapPin size={15} color={selected ? '#86EFAC' : MUTED} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.pickerName} numberOfLines={1}>
@@ -627,7 +650,7 @@ export default function NeredeScreen() {
 
               {pickerStops.length === 0 ? (
                 <View style={styles.pickerEmpty}>
-                  <Search size={20} color={colors.dim} />
+                  <Search size={20} color={MUTED} />
                   <Text style={styles.pickerEmptyText}>
                     “{stopQuery}” için durak bulunamadı.
                   </Text>
@@ -642,48 +665,57 @@ export default function NeredeScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: '#09090B' },
   pressed: { opacity: 0.82 },
-  offlineWrap: { paddingHorizontal: 14, paddingBottom: 8 },
+  offlineWrap: { paddingHorizontal: 16, paddingBottom: 8 },
 
-  liveMapBtn: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+  // Üst başlık
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingBottom: 14
   },
-  liveMapBtnText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
+  headerBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  headerTitle: { color: '#FAFAFA', fontSize: 27, fontWeight: '800', letterSpacing: -0.5 },
+  headerSub: { color: MUTED, fontSize: 13, fontWeight: '500', marginTop: 1 },
 
   // Durak yokken
-  locationWrap: { paddingHorizontal: 14, paddingTop: 8 },
+  locationWrap: { paddingHorizontal: 16, paddingTop: 8 },
   locationCard: {
     alignItems: 'center',
     paddingHorizontal: 18,
-    paddingVertical: 24,
-    borderRadius: 22,
+    paddingVertical: 26,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.035)'
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD_BG
   },
   locationIcon: {
-    width: 54,
-    height: 54,
+    width: 56,
+    height: 56,
     borderRadius: 18,
-    backgroundColor: 'rgba(96,165,250,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12
   },
-  locationTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  locationTitle: { color: '#FAFAFA', fontSize: 19, fontWeight: '800' },
   locationSub: {
-    color: colors.muted,
-    fontSize: 12.5,
-    lineHeight: 18,
+    color: MUTED,
+    fontSize: 13,
+    lineHeight: 19,
     textAlign: 'center',
     marginTop: 6,
     maxWidth: 290
@@ -692,102 +724,72 @@ const styles = StyleSheet.create({
     marginTop: 18,
     width: '100%',
     maxWidth: 300,
-    height: 46,
+    height: 48,
     borderRadius: 999,
-    backgroundColor: colors.text,
+    backgroundColor: '#FAFAFA',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7
   },
-  locationPrimaryText: { color: colors.bg, fontSize: 12.5, fontWeight: '800' },
+  locationPrimaryText: { color: '#09090B', fontSize: 13, fontWeight: '800' },
   locationSecondary: {
     marginTop: 8,
     width: '100%',
     maxWidth: 300,
-    height: 46,
+    height: 48,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderColor: CARD_BORDER,
+    backgroundColor: 'rgba(255,255,255,0.045)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7
   },
-  locationSecondaryText: { color: colors.text, fontSize: 12.5, fontWeight: '700' },
+  locationSecondaryText: { color: '#FAFAFA', fontSize: 13, fontWeight: '700' },
 
   // Durak kartı
   stopCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    marginHorizontal: 14,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    minHeight: 74,
-    borderRadius: 20,
+    gap: 13,
+    marginHorizontal: 16,
+    marginBottom: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    minHeight: 90,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.045)'
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD_BG
   },
-  stopCardPressed: {
-    backgroundColor: 'rgba(255,255,255,0.085)',
-    borderColor: 'rgba(255,255,255,0.14)'
-  },
+  stopCardPressed: { backgroundColor: '#1A1A1E' },
   stopPin: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: 'rgba(96,165,250,0.12)',
+    width: 46,
+    height: 46,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0
   },
-  stopEyebrow: {
-    color: colors.muted,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.8
-  },
-  stopName: { color: colors.text, fontSize: 17, fontWeight: '800', marginTop: 1, lineHeight: 21 },
-  stopSub: { color: colors.muted, fontSize: 11.5, marginTop: 1 },
-  stopChangeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    paddingLeft: 10,
-    paddingRight: 5,
-    height: 36,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    flexShrink: 0
-  },
-  stopChangeText: { color: colors.text, fontSize: 11, fontWeight: '700' },
+  stopEyebrow: { color: MUTED, fontSize: 12, fontWeight: '500' },
+  stopName: { color: '#FAFAFA', fontSize: 20, fontWeight: '800', marginTop: 2, lineHeight: 24 },
+  stopSub: { color: MUTED, fontSize: 12.5, marginTop: 2 },
 
-  board: { paddingHorizontal: 14, paddingTop: 2 },
+  board: { paddingHorizontal: 16, paddingTop: 2 },
   boardBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingLeft: 2,
-    paddingRight: 0,
-    paddingVertical: 6,
-    minHeight: 44
+    paddingHorizontal: 2,
+    paddingVertical: 7,
+    minHeight: 30
   },
-  statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE_GREEN },
-  statusLabel: { color: colors.text, fontSize: 11.5, fontWeight: '800' },
-  statusTime: { flex: 1, color: colors.muted, fontSize: 11, fontWeight: '500', marginLeft: 2 },
-  refreshBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  refreshBtnPressed: { backgroundColor: 'rgba(255,255,255,0.12)' },
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: LIVE_GREEN },
+  statusLabel: { color: MUTED, fontSize: 11.5, fontWeight: '700' },
+  statusTime: { flex: 1, color: MUTED, fontSize: 11.5, fontWeight: '500' },
   inlineError: {
     color: '#FCA5A5',
     fontSize: 11.5,
@@ -796,66 +798,118 @@ const styles = StyleSheet.create({
     paddingBottom: 6
   },
 
-  // İlk yaklaşan araç — büyük ETA kartı
+  // İlk araç kartı
   heroCard: {
-    padding: 14,
-    borderRadius: 22,
+    padding: 16,
+    borderRadius: 26,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.11)',
-    backgroundColor: 'rgba(255,255,255,0.05)'
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD_BG,
+    overflow: 'hidden'
   },
-  heroPressed: {
-    backgroundColor: 'rgba(255,255,255,0.085)',
-    borderColor: 'rgba(255,255,255,0.18)'
-  },
-  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   heroBadge: {
     minWidth: 56,
-    height: 48,
-    paddingHorizontal: 9,
-    borderRadius: 15,
+    height: 56,
+    paddingHorizontal: 10,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     flexShrink: 0
   },
-  heroBadgeText: { fontSize: 16, fontWeight: '900' },
-  heroEyebrow: {
-    color: colors.muted,
-    fontSize: 9,
+  heroBadgeText: { color: '#FAFAFA', fontSize: 20, fontWeight: '800' },
+  heroDest: {
+    flex: 1,
+    color: '#FAFAFA',
+    fontSize: 21,
     fontWeight: '800',
-    letterSpacing: 0.8,
-    marginTop: 1
+    lineHeight: 26,
+    marginTop: 3
   },
-  heroDest: { color: colors.text, fontSize: 15.5, fontWeight: '800', lineHeight: 20, marginTop: 2 },
   heroEtaBox: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 2,
-    minWidth: 78,
-    justifyContent: 'flex-end'
+    gap: 3,
+    marginLeft: 4
   },
   heroEtaNum: {
-    color: colors.text,
-    fontSize: 48,
+    color: '#FAFAFA',
+    fontSize: 58,
     fontWeight: '900',
-    letterSpacing: -1.5,
-    lineHeight: 52
+    letterSpacing: -2,
+    lineHeight: 62
   },
-  heroEtaUnit: { color: colors.muted, fontSize: 13, fontWeight: '800' },
-  heroMetaRow: { marginTop: 8, minHeight: 16 },
-  heroMeta: { color: colors.muted, fontSize: 11.5, fontWeight: '500' },
-  heroAction: {
-    marginTop: 11,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+  heroEtaUnit: { color: '#FAFAFA', fontSize: 16, fontWeight: '800' },
+
+  trackBlock: { marginTop: 12 },
+  track: {
+    height: 26,
+    position: 'relative',
+    marginHorizontal: 4
+  },
+  trackBase: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 10,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#2D2D33'
+  },
+  trackFill: {
+    position: 'absolute',
+    left: 0,
+    top: 10,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#E4E4E7'
+  },
+  trackDot: {
+    position: 'absolute',
+    right: -4,
+    top: 6.5,
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: '#E4E4E7'
+  },
+  trackBus: {
+    position: 'absolute',
+    top: -2,
+    width: 30,
+    height: 30,
+    marginLeft: -15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: CARD_BG
+  },
+  trackLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 4,
+    paddingHorizontal: 2
+  },
+  trackLabel: { color: MUTED, fontSize: 12.5, fontWeight: '500' },
+
+  mapBtn: {
+    marginTop: 14,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: CARD_INNER,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7
+    gap: 12,
+    paddingLeft: 16,
+    paddingRight: 14
   },
-  heroActionText: { flex: 1, color: colors.text, fontSize: 12, fontWeight: '700' },
+  mapBtnPressed: { backgroundColor: '#242429' },
+  mapBtnText: { flex: 1, color: '#FAFAFA', fontSize: 16, fontWeight: '700' },
 
-  othersSection: { marginTop: 18, gap: 8 },
+  // Sıradaki araçlar
+  othersSection: { marginTop: 24, gap: 10 },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -863,129 +917,115 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     marginBottom: 2
   },
-  sectionTitle: {
-    color: colors.muted,
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: 0.8
-  },
-  countPill: {
-    minWidth: 22,
-    height: 20,
-    paddingHorizontal: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  countText: { color: colors.muted, fontSize: 10.5, fontWeight: '800' },
+  sectionTitle: { color: '#FAFAFA', fontSize: 21, fontWeight: '800', letterSpacing: -0.3 },
+  allBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 36 },
+  allBtnText: { color: MUTED, fontSize: 13.5, fontWeight: '600' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    minHeight: 62,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    borderRadius: 16,
+    gap: 12,
+    minHeight: 76,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: 'rgba(255,255,255,0.03)'
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD_BG
   },
-  rowPressed: {
-    backgroundColor: 'rgba(255,255,255,0.085)',
-    borderColor: 'rgba(255,255,255,0.14)'
-  },
+  rowPressed: { backgroundColor: '#1C1C21' },
   badge: {
-    minWidth: 46,
-    height: 38,
+    minWidth: 48,
+    height: 48,
     paddingHorizontal: 8,
-    borderRadius: 12,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     flexShrink: 0
   },
-  badgeText: { fontSize: 13, fontWeight: '900' },
-  rowDest: { color: colors.text, fontSize: 14, fontWeight: '700' },
-  rowSub: { color: colors.muted, fontSize: 11.5, marginTop: 2 },
+  badgeText: { color: '#FAFAFA', fontSize: 17, fontWeight: '800' },
+  rowDest: { color: '#FAFAFA', fontSize: 15.5, fontWeight: '700' },
+  rowSub: { color: MUTED, fontSize: 12.5, fontWeight: '500', marginTop: 3 },
   etaChip: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 2,
-    minWidth: 54,
-    paddingHorizontal: 9,
-    height: 36,
-    borderRadius: 12,
+    minWidth: 56,
+    height: 38,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)'
+    backgroundColor: 'rgba(255,255,255,0.08)'
   },
-  etaNum: { color: colors.text, fontSize: 15, fontWeight: '900' },
-  etaUnit: { color: colors.muted, fontSize: 10, fontWeight: '700' },
+  etaChipText: { color: '#FAFAFA', fontSize: 14, fontWeight: '800' },
 
-  // Boş / hata durumu
+  // Boş durum
   emptyCard: {
     alignItems: 'center',
     paddingHorizontal: 18,
-    paddingVertical: 24,
-    borderRadius: 20,
+    paddingVertical: 28,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: 'rgba(255,255,255,0.025)'
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD_BG
   },
   emptyIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10
+    marginBottom: 11
   },
-  emptyTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  emptyTitle: { color: '#FAFAFA', fontSize: 17, fontWeight: '800' },
   emptySub: {
-    color: colors.muted,
-    fontSize: 12,
-    lineHeight: 17,
+    color: MUTED,
+    fontSize: 12.5,
+    lineHeight: 18,
     textAlign: 'center',
     marginTop: 5,
     maxWidth: 280
   },
-  routesBlock: { marginTop: 18, gap: 9, paddingHorizontal: 2 },
+  routesBlock: { marginTop: 22, gap: 10, paddingHorizontal: 2 },
+  routesTitle: { color: '#FAFAFA', fontSize: 17, fontWeight: '700' },
   routeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   routeChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    minHeight: 44,
-    paddingLeft: 5,
-    paddingRight: 11,
+    minHeight: 46,
+    paddingLeft: 6,
+    paddingRight: 12,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.04)'
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD_BG
   },
-  routeChipBadge: {
+  routeChipCode: {
     minWidth: 36,
-    height: 26,
+    height: 30,
     paddingHorizontal: 6,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center'
+    borderRadius: 10,
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    lineHeight: 30,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    color: '#FAFAFA',
+    fontSize: 12,
+    fontWeight: '800',
+    overflow: 'hidden'
   },
-  routeChipBadgeText: { fontSize: 11, fontWeight: '900' },
-  routeChipText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
+  routeChipText: { color: MUTED, fontSize: 12, fontWeight: '600' },
 
   // Durak seçici
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
   modalBackdropPress: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   modalSheet: {
     maxHeight: '82%',
-    backgroundColor: '#0D1017',
+    backgroundColor: '#111113',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: CARD_BORDER,
     paddingHorizontal: 16,
     paddingTop: 14
   },
@@ -996,8 +1036,8 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 10
   },
-  modalTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
-  modalSub: { color: colors.muted, fontSize: 11.5, fontWeight: '500', marginTop: 2 },
+  modalTitle: { color: '#FAFAFA', fontSize: 21, fontWeight: '800' },
+  modalSub: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 2 },
   modalClose: {
     width: 44,
     height: 44,
@@ -1006,7 +1046,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: colors.borderSubtle
+    borderColor: CARD_BORDER
   },
   modalSearch: {
     flexDirection: 'row',
@@ -1015,12 +1055,12 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderColor: CARD_BORDER,
+    backgroundColor: 'rgba(255,255,255,0.045)',
     paddingHorizontal: 13,
     marginBottom: 8
   },
-  modalSearchInput: { flex: 1, color: colors.text, fontSize: 14.5, paddingVertical: 0 },
+  modalSearchInput: { flex: 1, color: '#FAFAFA', fontSize: 14.5, paddingVertical: 0 },
   pickerList: { paddingBottom: 8 },
   pickerRow: {
     flexDirection: 'row',
@@ -1031,7 +1071,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     borderRadius: 12,
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle
+    borderBottomColor: 'rgba(255,255,255,0.05)'
   },
   pickerRowActive: { backgroundColor: 'rgba(34,197,94,0.08)' },
   pickerIcon: {
@@ -1043,10 +1083,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.05)',
     flexShrink: 0
   },
-  pickerIconNearest: { backgroundColor: 'rgba(96,165,250,0.12)' },
-  pickerName: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  pickerSub: { color: colors.muted, fontSize: 11, fontWeight: '500', marginTop: 2 },
-  pickerDist: { color: colors.muted, fontSize: 11.5, fontWeight: '600' },
+  pickerIconNearest: { backgroundColor: 'rgba(255,255,255,0.08)' },
+  pickerName: { color: '#FAFAFA', fontSize: 14, fontWeight: '600' },
+  pickerSub: { color: MUTED, fontSize: 11, fontWeight: '500', marginTop: 2 },
+  pickerDist: { color: MUTED, fontSize: 11.5, fontWeight: '600' },
   pickerEmpty: { alignItems: 'center', gap: 8, paddingVertical: 32 },
-  pickerEmptyText: { color: colors.muted, fontSize: 13, textAlign: 'center' }
+  pickerEmptyText: { color: MUTED, fontSize: 13, textAlign: 'center' }
 });
