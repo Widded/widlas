@@ -27,7 +27,7 @@ import { OfflineBanner, ErrorState, SkeletonList, NoBusState } from '../componen
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines, allStopsDB } from '../data/db';
 import { getNearestBus } from '../services/kentkart';
-import { getLineColor } from '../lib/lineColors';
+import { getLineColor, getLineInk } from '../lib/lineColors';
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 
@@ -49,29 +49,6 @@ const normalize = (v) =>
 const destOf = (headSign) => {
   const parts = String(headSign || '').split(' - ');
   return parts.length > 1 ? parts[parts.length - 1] : String(headSign || '');
-};
-
-// Hat renginin üzerine okunaklı (siyah/beyaz) yazı rengi seç.
-const relLuminance = (hex) => {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
-  if (!m) return 0;
-  const n = parseInt(m[1], 16);
-  const channel = (v) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  };
-  return (
-    0.2126 * channel((n >> 16) & 255) +
-    0.7152 * channel((n >> 8) & 255) +
-    0.0722 * channel(n & 255)
-  );
-};
-
-const inkFor = (hex) => {
-  const L = relLuminance(hex);
-  const white = 1.05 / (L + 0.05);
-  const dark = (L + 0.05) / (0.05 + 0.0035);
-  return dark >= white ? '#0A0D12' : '#FFFFFF';
 };
 
 const distanceMeters = (a, b) => {
@@ -362,7 +339,7 @@ export default function StopLiveScreen() {
         ]}
       >
         <View style={[styles.badge, { backgroundColor: row.color }]}>
-          <Text style={[styles.badgeText, { color: inkFor(row.color) }]} numberOfLines={1}>
+          <Text style={[styles.badgeText, { color: getLineInk(row.color) }]} numberOfLines={1}>
             {row.code}
           </Text>
         </View>
