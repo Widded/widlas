@@ -13,6 +13,8 @@ import {
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ArrowLeft,
+  ArrowRight,
   Bus,
   Check,
   ChevronLeft,
@@ -79,17 +81,31 @@ const lineSortValue = (code) => {
   return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
 };
 
-// Durakta duran tüm hat+yön çiftleri (aynı durak ID'si iki yöne de hizmet edebilir).
-const directionsForStop = (stop) => {
+const shortTerminalName = (value) => {
+  const name = String(value || '').trim();
+  if (!name) return '';
+  const words = name.split(/\s+/);
+  const acronym = name.match(/\b[A-ZÇĞİÖŞÜ]{2,5}\b/);
+  if (acronym && words.length > 2) return acronym[0];
+  return name
+    .replace(/^Sultan \d+\.\s*Murat\s+/i, '')
+    .replace(/^Edirne\s+/i, '')
+    .replace(/^Trakya Üni\.\s*/i, '')
+    .trim();
+};
+
+// Durakta duran hatları, her hattın o duraktan geçen yönleriyle gruplar.
+const directionGroupsForStop = (stop) => {
   if (!stop?.id) return [];
   const stopId = String(stop.id);
-  const list = [];
+  const groups = [];
   Object.values(etusLines).forEach((line) => {
+    const directions = [];
     (line.directions || []).forEach((dir, idx) => {
       const ids = dir.stopIds || [];
       if (!ids.some((sid) => String(sid) === stopId)) return;
       const headSign = dir.headSign || '';
-      list.push({
+      directions.push({
         key: `${line.code}_${idx}`,
         code: line.code,
         direction: String(idx),
@@ -99,12 +115,45 @@ const directionsForStop = (stop) => {
         color: getLineColor(line.code, line.color)
       });
     });
+    if (!directions.length) return;
+
+    const endpoints = [];
+    (line.directions || []).forEach((dir) => {
+      const endpoint = destOf(dir.headSign);
+      if (endpoint && !endpoints.some((e) => normalize(e) === normalize(endpoint))) {
+        endpoints.push(endpoint);
+      }
+    });
+    const stopNorm = normalize(stop.name);
+    const stopIdx = endpoints.findIndex((ep) => {
+      const epNorm = normalize(ep);
+      return (
+        epNorm === stopNorm ||
+        stopNorm.includes(epNorm) ||
+        epNorm.includes(stopNorm) ||
+        shortTerminalName(ep) === shortTerminalName(stop.name)
+      );
+    });
+    if (stopIdx > 0) {
+      const [stopEndpoint] = endpoints.splice(stopIdx, 1);
+      endpoints.push(stopEndpoint);
+    }
+    const title =
+      endpoints.length > 1
+        ? endpoints.slice(0, 2).map(shortTerminalName).join(' — ')
+        : shortTerminalName(endpoints[0] || stop.name);
+
+    groups.push({
+      key: line.code,
+      code: line.code,
+      color: getLineColor(line.code, line.color),
+      title,
+      directions,
+      activeCount: directions.length
+    });
   });
-  return list.sort(
-    (a, b) =>
-      lineSortValue(a.code) - lineSortValue(b.code) ||
-      a.code.localeCompare(b.code, 'tr') ||
-      a.dirIdx - b.dirIdx
+  return groups.sort(
+    (a, b) => lineSortValue(a.code) - lineSortValue(b.code) || a.code.localeCompare(b.code, 'tr')
   );
 };
 
@@ -173,7 +222,11 @@ export default function NeredeScreen() {
       ? haversineMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon)
       : null;
 
-  const directionOptions = useMemo(() => directionsForStop(stop), [stop]);
+  const directionGroups = useMemo(() => directionGroupsForStop(stop), [stop]);
+  const directionOptions = useMemo(
+    () => directionGroups.flatMap((group) => group.directions),
+    [directionGroups]
+  );
   const selectedDir = useMemo(() => {
     if (!stopIdStr) return null;
     const match =
@@ -183,13 +236,22 @@ export default function NeredeScreen() {
     if (match) return match;
     return directionOptions.length === 1 ? directionOptions[0] : null;
   }, [chosenDir, directionOptions, stopIdStr]);
-  const filteredDirs = useMemo(() => {
+  const filteredGroups = useMemo(() => {
     const q = normalize(dirQuery.trim());
-    if (!q) return directionOptions;
-    return directionOptions.filter((opt) =>
-      normalize(`${opt.code} ${opt.dest} ${opt.headSignText}`).includes(q)
-    );
-  }, [directionOptions, dirQuery]);
+    if (!q) return directionGroups;
+    const matched = [];
+    directionGroups.forEach((group) => {
+      if (normalize(`${group.code} ${group.title}`).includes(q)) {
+        matched.push(group);
+        return;
+      }
+      const dirs = group.directions.filter((opt) =>
+        normalize(`${opt.dest} yönü ${opt.headSignText}`).includes(q)
+      );
+      if (dirs.length) matched.push({ ...group, directions: dirs });
+    });
+    return matched;
+  }, [directionGroups, dirQuery]);
 
   const loadDirection = useCallback(async (targetStop, targetDir, silent = false, soft = false) => {
     if (!targetStop || !targetDir) return;
@@ -379,30 +441,77 @@ export default function NeredeScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          style={({ pressed }) => [styles.headerBack, pressed && styles.pressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Geri"
-        >
-          <ChevronLeft size={22} color={TEXT} />
-        </Pressable>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.headerEyebrow}>OTOBÜS VARIŞ PANOSU</Text>
-          <Text style={styles.headerTitle}>Nerede?</Text>
+      {stop ? (
+        <>
+          <View style={[styles.topbar, { paddingTop: insets.top + 16 }]}>
+            <Pressable
+              onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+              style={({ pressed }) => [styles.headerBack, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Geri"
+            >
+              <ChevronLeft size={22} color={TEXT} />
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [styles.canliBtn, pressed && styles.pressed]}
+              onPress={() => openLiveMap(null)}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Canlı araç haritasını aç"
+            >
+              <MapIcon size={15} color={MINT_BRIGHT} />
+              <Text style={styles.canliBtnText}>Canlı</Text>
+            </Pressable>
+          </View>
+          <View style={styles.stopHeading}>
+            <Text style={styles.stopTitle} numberOfLines={2}>
+              {stop.name}
+            </Text>
+            <View style={styles.stopMeta}>
+              {stopDistance != null ? (
+                <>
+                  <Text style={styles.stopMetaText}>{fmtDist(stopDistance)} uzakta</Text>
+                  <Text style={styles.metaDot}>·</Text>
+                </>
+              ) : null}
+              <Pressable
+                onPress={openPicker}
+                hitSlop={8}
+                style={({ pressed }) => [styles.changeLink, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Durak değiştir"
+              >
+                <Text style={styles.changeLinkText}>Durak değiştir</Text>
+              </Pressable>
+            </View>
+          </View>
+        </>
+      ) : (
+        <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
+          <Pressable
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            style={({ pressed }) => [styles.headerBack, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Geri"
+          >
+            <ChevronLeft size={22} color={TEXT} />
+          </Pressable>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.headerEyebrow}>OTOBÜS VARIŞ PANOSU</Text>
+            <Text style={styles.headerTitle}>Nerede?</Text>
+          </View>
+          <Pressable
+            style={({ pressed }) => [styles.canliBtn, pressed && styles.pressed]}
+            onPress={() => openLiveMap(null)}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Canlı araç haritasını aç"
+          >
+            <MapIcon size={15} color={MINT_BRIGHT} />
+            <Text style={styles.canliBtnText}>Canlı</Text>
+          </Pressable>
         </View>
-        <Pressable
-          style={({ pressed }) => [styles.canliBtn, pressed && styles.pressed]}
-          onPress={() => openLiveMap(null)}
-          hitSlop={4}
-          accessibilityRole="button"
-          accessibilityLabel="Canlı araç haritasını aç"
-        >
-          <MapIcon size={15} color={MINT_BRIGHT} />
-          <Text style={styles.canliBtnText}>Canlı</Text>
-        </Pressable>
-      </View>
+      )}
 
       {offline ? (
         <View style={styles.offlineWrap}>
@@ -443,109 +552,100 @@ export default function NeredeScreen() {
         </View>
       ) : (
         <>
-          <Pressable
-            style={({ pressed }) => [styles.stopCard, pressed && styles.stopCardPressed]}
-            onPress={openPicker}
-            accessibilityRole="button"
-            accessibilityLabel={`Durak: ${stop.name}. Durak değiştir`}
-          >
-            <View style={styles.stopPin}>
-              <MapPin size={19} color={MINT_BRIGHT} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.stopEyebrow}>
-                {selectedStopId ? 'SEÇİLİ DURAK' : 'EN YAKIN DURAK'}
-              </Text>
-              <Text style={styles.stopName} numberOfLines={2}>
-                {stop.name}
-              </Text>
-              <Text style={styles.stopSub} numberOfLines={1}>
-                {stopDistance != null ? `${fmtDist(stopDistance)} uzakta` : 'Durak'}
-              </Text>
-            </View>
-            <View style={styles.changePill}>
-              <Text style={styles.changePillText}>Değiştir</Text>
-            </View>
-          </Pressable>
-
           {!selectedDir ? (
             <ScrollView
               style={{ flex: 1 }}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={[styles.board, { paddingBottom: insets.bottom + 28 }]}
+              contentContainerStyle={[
+                styles.board,
+                { paddingTop: 0, paddingBottom: insets.bottom + 28 }
+              ]}
             >
-              <View style={styles.dirChooser}>
-                <Text style={styles.sectionTitle}>YÖN SEÇ</Text>
-                <Text style={styles.dirSub}>
-                  {stop.name} durağından hangi hatta, hangi yöne gideceksin?
-                </Text>
-                <View style={styles.dirSearch}>
-                  <Search size={16} color={MUTED} />
-                  <TextInput
-                    style={styles.dirSearchInput}
-                    value={dirQuery}
-                    onChangeText={setDirQuery}
-                    placeholder="Hat veya yön ara…"
-                    placeholderTextColor={MUTED}
-                    autoCorrect={false}
-                    autoCapitalize="none"
-                    returnKeyType="search"
-                    accessibilityLabel="Yön ara"
-                  />
-                  {dirQuery.length > 0 ? (
-                    <Pressable
-                      onPress={() => setDirQuery('')}
-                      hitSlop={10}
-                      accessibilityRole="button"
-                      accessibilityLabel="Aramayı temizle"
-                    >
-                      <X size={15} color={MUTED} />
-                    </Pressable>
-                  ) : null}
-                </View>
+              <View style={styles.dirSearch}>
+                <Search size={17} color={MUTED} />
+                <TextInput
+                  style={styles.dirSearchInput}
+                  value={dirQuery}
+                  onChangeText={setDirQuery}
+                  placeholder="Hat veya yön ara..."
+                  placeholderTextColor={MUTED}
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  returnKeyType="search"
+                  accessibilityLabel="Hat veya yön ara"
+                />
+                {dirQuery.length > 0 ? (
+                  <Pressable
+                    onPress={() => setDirQuery('')}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel="Aramayı temizle"
+                  >
+                    <X size={15} color={MUTED} />
+                  </Pressable>
+                ) : null}
+              </View>
 
-                {filteredDirs.length > 0 ? (
-                  <View style={{ gap: 9 }}>
-                    {filteredDirs.map((opt) => (
-                      <Pressable
-                        key={opt.key}
-                        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                        onPress={() => pickDirection(opt)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${opt.code} ${opt.dest} yönü`}
-                      >
-                        <View style={[styles.badge, { backgroundColor: opt.color }]}>
-                          <Text style={[styles.badgeText, { color: getLineInk(opt.color) }]}>
-                            {opt.code}
+              <View style={styles.dirSectionHead}>
+                <Text style={styles.dirSectionTitle}>HANGİ YÖNE GİDECEKSİN?</Text>
+                <Text style={styles.dirCount}>{filteredGroups.length} hat</Text>
+              </View>
+
+              {filteredGroups.length > 0 ? (
+                <View style={{ gap: 12 }}>
+                  {filteredGroups.map((group) => (
+                    <View key={group.key} style={styles.lineGroup}>
+                      <View style={styles.lineGroupHead}>
+                        <View style={[styles.lineBadge, { backgroundColor: group.color }]}>
+                          <Text style={[styles.lineBadgeText, { color: getLineInk(group.color) }]}>
+                            {group.code}
                           </Text>
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.rowDest} numberOfLines={2}>
-                            {opt.dest} yönü
+                          <Text style={styles.lineGroupTitle} numberOfLines={2}>
+                            {group.title}
                           </Text>
-                          {opt.headSignText ? (
-                            <Text style={styles.rowSub} numberOfLines={1}>
-                              {opt.headSignText}
-                            </Text>
-                          ) : null}
+                          <Text style={styles.lineGroupSub}>{group.activeCount} yön aktif</Text>
                         </View>
-                        <ChevronRight size={16} color={MUTED} />
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : (
-                  <View style={styles.emptyCard}>
-                    <View style={styles.emptyIcon}>
-                      <Search size={20} color={MUTED} />
+                      </View>
+                      <View>
+                        {group.directions.map((opt, dirIndex) => (
+                          <Pressable
+                            key={opt.key}
+                            style={({ pressed }) => [
+                              styles.groupDir,
+                              dirIndex > 0 && styles.groupDirBorder,
+                              pressed && styles.groupDirPressed
+                            ]}
+                            onPress={() => pickDirection(opt)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${group.code} ${opt.dest} yönü`}
+                          >
+                            {Number(opt.direction) === 0 ? (
+                              <ArrowRight size={17} color={MINT_BRIGHT} />
+                            ) : (
+                              <ArrowLeft size={17} color={MINT_BRIGHT} />
+                            )}
+                            <Text style={styles.groupDirLabel}>{opt.dest} yönü</Text>
+                            <ChevronRight size={16} color={MUTED} />
+                          </Pressable>
+                        ))}
+                      </View>
                     </View>
-                    <Text style={styles.emptyTitle}>Yön bulunamadı</Text>
-                    <Text style={styles.emptySub}>
-                      “{dirQuery}” aramasına uyan bir hat veya yön yok.
-                    </Text>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.emptyCard}>
+                  <View style={styles.emptyIcon}>
+                    <Search size={20} color={MUTED} />
                   </View>
-                )}
-              </View>
+                  <Text style={styles.emptyTitle}>Yön bulunamadı</Text>
+                  <Text style={styles.emptySub}>
+                    “{dirQuery}” aramasına uyan bir hat veya yön yok.
+                  </Text>
+                </View>
+              )}
             </ScrollView>
           ) : (
             <>
@@ -916,13 +1016,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 12
   },
+  topbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16
+  },
+  stopHeading: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 14
+  },
+  stopTitle: {
+    color: TEXT,
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: -0.8,
+    lineHeight: 32
+  },
+  stopMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 7
+  },
+  stopMetaText: { color: MUTED, fontSize: 13, fontWeight: '500' },
+  metaDot: { color: 'rgba(255,255,255,0.28)', fontSize: 13 },
+  changeLink: { paddingVertical: 8, paddingHorizontal: 2, marginVertical: -8 },
+  changeLinkText: { color: MINT_BRIGHT, fontSize: 13, fontWeight: '800' },
   headerBack: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.045)',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
-    borderColor: CARD_BORDER,
+    borderColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0
@@ -936,14 +1066,14 @@ const styles = StyleSheet.create({
   headerTitle: { color: TEXT, fontSize: 27, fontWeight: '800', letterSpacing: -0.5, lineHeight: 31 },
   canliBtn: {
     height: 40,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: 'rgba(45,212,191,0.09)',
+    backgroundColor: 'rgba(255,255,255,0.055)',
     borderWidth: 1,
-    borderColor: 'rgba(45,212,191,0.22)',
+    borderColor: 'rgba(255,255,255,0.075)',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
     flexShrink: 0
   },
   canliBtnText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
@@ -1044,22 +1174,74 @@ const styles = StyleSheet.create({
   },
   changePillText: { color: TEXT, fontSize: 12, fontWeight: '700' },
 
-  // Yön seçimi
-  dirChooser: { gap: 10, paddingTop: 4 },
-  dirSub: { color: MUTED, fontSize: 12.5, lineHeight: 18 },
   dirSearch: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    height: 46,
-    borderRadius: 14,
+    gap: 11,
+    height: 54,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: CARD_BORDER,
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    paddingHorizontal: 12
+    borderColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: '#0F1514',
+    paddingHorizontal: 14,
+    marginTop: 2,
+    marginBottom: 16
   },
   dirSearchInput: { flex: 1, color: TEXT, fontSize: 14.5, paddingVertical: 0 },
-  dirCard: { marginTop: 8, minHeight: 64, paddingVertical: 10, paddingHorizontal: 12 },
+  dirSectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 2,
+    marginBottom: 12
+  },
+  dirSectionTitle: {
+    color: MUTED,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.6
+  },
+  dirCount: { color: MUTED, fontSize: 12, fontWeight: '600' },
+  lineGroup: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD,
+    overflow: 'hidden'
+  },
+  lineGroupHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.055)'
+  },
+  lineBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  lineBadgeText: { fontSize: 16, fontWeight: '900' },
+  lineGroupTitle: { color: TEXT, fontSize: 15.5, fontWeight: '800', lineHeight: 20 },
+  lineGroupSub: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 3 },
+  groupDir: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    minHeight: 52,
+    paddingHorizontal: 16,
+    paddingVertical: 11
+  },
+  groupDirBorder: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.055)' },
+  groupDirPressed: { backgroundColor: 'rgba(255,255,255,0.035)' },
+  groupDirLabel: { flex: 1, color: TEXT, fontSize: 13.5, fontWeight: '600', lineHeight: 18 },
+  dirCard: { marginTop: 0, minHeight: 64, paddingVertical: 10, paddingHorizontal: 12 },
   dirBadge: { minWidth: 42, height: 38, borderRadius: 12 },
   dirTitle: { color: TEXT, fontSize: 15.5, fontWeight: '800', lineHeight: 19, marginTop: 1 },
 

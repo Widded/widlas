@@ -5,6 +5,8 @@ import {
   MapPin,
   RefreshCw,
   LocateFixed,
+  ArrowLeft,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   Crosshair,
@@ -68,17 +70,31 @@ const lineSortValue = (code) => {
   return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
 };
 
-// Durakta duran tüm hat+yön çiftleri (aynı durak ID'si iki yöne de hizmet edebilir).
-const directionsForStop = (stop) => {
+const shortTerminalName = (value) => {
+  const name = String(value || '').trim();
+  if (!name) return '';
+  const words = name.split(/\s+/);
+  const acronym = name.match(/\b[A-ZÇĞİÖŞÜ]{2,5}\b/);
+  if (acronym && words.length > 2) return acronym[0];
+  return name
+    .replace(/^Sultan \d+\.\s*Murat\s+/i, '')
+    .replace(/^Edirne\s+/i, '')
+    .replace(/^Trakya Üni\.\s*/i, '')
+    .trim();
+};
+
+// Durakta duran hatları, her hattın o duraktan geçen yönleriyle gruplar.
+const directionGroupsForStop = (stop) => {
   if (!stop?.id) return [];
   const stopId = String(stop.id);
-  const list = [];
+  const groups = [];
   Object.values(etusLines).forEach((line) => {
+    const directions = [];
     (line.directions || []).forEach((dir, idx) => {
       const ids = dir.stopIds || [];
       if (!ids.some((sid) => String(sid) === stopId)) return;
       const headSign = dir.headSign || '';
-      list.push({
+      directions.push({
         key: `${line.code}_${idx}`,
         code: line.code,
         direction: String(idx),
@@ -88,12 +104,45 @@ const directionsForStop = (stop) => {
         color: getLineColor(line.code, line.color)
       });
     });
+    if (!directions.length) return;
+
+    const endpoints = [];
+    (line.directions || []).forEach((dir) => {
+      const endpoint = destOf(dir.headSign);
+      if (endpoint && !endpoints.some((e) => normalize(e) === normalize(endpoint))) {
+        endpoints.push(endpoint);
+      }
+    });
+    const stopNorm = normalize(stop.name);
+    const stopIdx = endpoints.findIndex((ep) => {
+      const epNorm = normalize(ep);
+      return (
+        epNorm === stopNorm ||
+        stopNorm.includes(epNorm) ||
+        epNorm.includes(stopNorm) ||
+        shortTerminalName(ep) === shortTerminalName(stop.name)
+      );
+    });
+    if (stopIdx > 0) {
+      const [stopEndpoint] = endpoints.splice(stopIdx, 1);
+      endpoints.push(stopEndpoint);
+    }
+    const title =
+      endpoints.length > 1
+        ? endpoints.slice(0, 2).map(shortTerminalName).join(' — ')
+        : shortTerminalName(endpoints[0] || stop.name);
+
+    groups.push({
+      key: line.code,
+      code: line.code,
+      color: getLineColor(line.code, line.color),
+      title,
+      directions,
+      activeCount: directions.length
+    });
   });
-  return list.sort(
-    (a, b) =>
-      lineSortValue(a.code) - lineSortValue(b.code) ||
-      a.code.localeCompare(b.code, 'tr') ||
-      a.dirIdx - b.dirIdx
+  return groups.sort(
+    (a, b) => lineSortValue(a.code) - lineSortValue(b.code) || a.code.localeCompare(b.code, 'tr')
   );
 };
 
@@ -153,7 +202,11 @@ export default function NeredeLiveModal({
   const stopDistance =
     stop && position ? haversineMeters(position.lat, position.lon, stop.lat, stop.lon) : null;
 
-  const directionOptions = useMemo(() => directionsForStop(stop), [stop]);
+  const directionGroups = useMemo(() => directionGroupsForStop(stop), [stop]);
+  const directionOptions = useMemo(
+    () => directionGroups.flatMap((group) => group.directions),
+    [directionGroups]
+  );
   const selectedDir = useMemo(() => {
     if (!stopIdStr) return null;
     const match =
@@ -164,13 +217,22 @@ export default function NeredeLiveModal({
     return directionOptions.length === 1 ? directionOptions[0] : null;
   }, [chosenDir, directionOptions, stopIdStr]);
 
-  const filteredDirs = useMemo(() => {
+  const filteredGroups = useMemo(() => {
     const q = normalize(dirQuery.trim());
-    if (!q) return directionOptions;
-    return directionOptions.filter((opt) =>
-      normalize(`${opt.code} ${opt.dest} ${opt.headSignText}`).includes(q)
-    );
-  }, [directionOptions, dirQuery]);
+    if (!q) return directionGroups;
+    const matched = [];
+    directionGroups.forEach((group) => {
+      if (normalize(`${group.code} ${group.title}`).includes(q)) {
+        matched.push(group);
+        return;
+      }
+      const dirs = group.directions.filter((opt) =>
+        normalize(`${opt.dest} yönü ${opt.headSignText}`).includes(q)
+      );
+      if (dirs.length) matched.push({ ...group, directions: dirs });
+    });
+    return matched;
+  }, [directionGroups, dirQuery]);
 
   const requestLocation = useCallback(() => {
     if (!window.isSecureContext) {
@@ -454,33 +516,77 @@ export default function NeredeLiveModal({
         className="nerede-sheet"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="nerede-title"
+        aria-label={stop ? `${stop.name} — Nerede?` : 'Nerede?'}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="nerede-header">
-          <button
-            type="button"
-            className="nerede-icon-btn"
-            onClick={onClose}
-            aria-label="Kapat"
-            title="Kapat"
-          >
-            <ChevronLeft size={22} />
-          </button>
-          <div className="nerede-heading">
-            <span className="nerede-eyebrow">Otobüs Varış Panosu</span>
-            <h2 className="nerede-title" id="nerede-title">Nerede?</h2>
+        {stop ? (
+          <>
+            <div className="nerede-topbar">
+              <button
+                type="button"
+                className="nerede-icon-btn"
+                onClick={onClose}
+                aria-label="Kapat"
+                title="Kapat"
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <button
+                type="button"
+                className="nerede-canli-btn"
+                onClick={onOpenCanli}
+                aria-label="Canlı haritayı aç"
+              >
+                <MapIcon size={15} />
+                Canlı
+              </button>
+            </div>
+            <div className="nerede-stop-heading">
+              <h2 className="nerede-stop-title">{stop.name}</h2>
+              <div className="nerede-stop-meta">
+                {stopDistance != null && (
+                  <>
+                    <span>{fmtDistance(stopDistance)} uzakta</span>
+                    <span className="nerede-meta-dot" aria-hidden="true">·</span>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="nerede-change-link"
+                  onClick={openPicker}
+                  aria-label="Durak değiştir"
+                >
+                  Durak değiştir
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="nerede-header">
+            <button
+              type="button"
+              className="nerede-icon-btn"
+              onClick={onClose}
+              aria-label="Kapat"
+              title="Kapat"
+            >
+              <ChevronLeft size={22} />
+            </button>
+            <div className="nerede-heading">
+              <span className="nerede-eyebrow">Otobüs Varış Panosu</span>
+              <h2 className="nerede-title">Nerede?</h2>
+            </div>
+            <button
+              type="button"
+              className="nerede-canli-btn"
+              onClick={onOpenCanli}
+              aria-label="Canlı haritayı aç"
+            >
+              <MapIcon size={15} />
+              Canlı
+            </button>
           </div>
-          <button
-            type="button"
-            className="nerede-canli-btn"
-            onClick={onOpenCanli}
-            aria-label="Canlı haritayı aç"
-          >
-            <MapIcon size={15} />
-            Canlı
-          </button>
-        </div>
+        )}
 
         <div className="nerede-content">
           {!stop ? (
@@ -510,93 +616,87 @@ export default function NeredeLiveModal({
             </div>
           ) : (
             <>
-              <button
-                type="button"
-                className="nerede-stop-card"
-                onClick={openPicker}
-                aria-label={`Durak: ${stop.name}. Durak değiştir`}
-              >
-                <span className="nerede-stop-pin">
-                  <MapPin size={19} />
-                </span>
-                <span className="nerede-stop-main">
-                  <span className="nerede-stop-eyebrow">
-                    {selectedStopId ? 'Seçili Durak' : 'En Yakın Durak'}
-                  </span>
-                  <span className="nerede-stop-name">{stop.name}</span>
-                  <span className="nerede-stop-sub">
-                    {stopDistance != null ? `${fmtDistance(stopDistance)} uzakta` : 'Durak'}
-                  </span>
-                </span>
-                <span className="nerede-change-pill">Değiştir</span>
-              </button>
-
               {!selectedDir ? (
-                <div className="nerede-scroll">
-                  <div className="nerede-dir-chooser">
-                    <div className="nerede-dir-head">
-                      <span className="nerede-section-title">Yön Seç</span>
-                      <p className="nerede-dir-sub">
-                        {stop.name} durağından hangi hatta, hangi yöne gideceksin?
-                      </p>
-                    </div>
-                    <div className="nerede-dir-search">
-                      <Search size={16} />
-                      <input
-                        type="text"
-                        value={dirQuery}
-                        onChange={(e) => setDirQuery(e.target.value)}
-                        placeholder="Hat veya yön ara…"
-                        aria-label="Yön ara"
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                      />
-                      {dirQuery.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setDirQuery('')}
-                          aria-label="Aramayı temizle"
-                        >
-                          <X size={15} />
-                        </button>
-                      )}
-                    </div>
-                    {filteredDirs.length > 0 ? (
-                      <div className="nerede-list">
-                        {filteredDirs.map((opt) => (
-                          <button
-                            type="button"
-                            key={opt.key}
-                            className="nerede-row nerede-dir-row"
-                            onClick={() => pickDirection(opt)}
-                            aria-label={`${opt.code} ${opt.dest} yönü`}
-                          >
-                            <span
-                              className="nerede-badge"
-                              style={{ backgroundColor: opt.color, color: getLineInk(opt.color) }}
-                            >
-                              {opt.code}
-                            </span>
-                            <span className="nerede-row-main">
-                              <span className="nerede-row-dest">{opt.dest} yönü</span>
-                              {opt.headSignText ? (
-                                <span className="nerede-row-sub">{opt.headSignText}</span>
-                              ) : null}
-                            </span>
-                            <ChevronRight size={16} aria-hidden="true" />
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="nerede-empty">
-                        <span className="nerede-empty-icon">
-                          <Search size={20} />
-                        </span>
-                        <h3>Yön bulunamadı</h3>
-                        <p>“{dirQuery}” aramasına uyan bir hat veya yön yok.</p>
-                      </div>
+                <div className="nerede-scroll nerede-dir-scroll">
+                  <div className="nerede-dir-search">
+                    <Search size={17} />
+                    <input
+                      type="text"
+                      value={dirQuery}
+                      onChange={(e) => setDirQuery(e.target.value)}
+                      placeholder="Hat veya yön ara..."
+                      aria-label="Hat veya yön ara"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                    />
+                    {dirQuery.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setDirQuery('')}
+                        aria-label="Aramayı temizle"
+                      >
+                        <X size={15} />
+                      </button>
                     )}
                   </div>
+                  <div className="nerede-dir-section-head">
+                    <span className="nerede-section-title">Hangi yöne gideceksin?</span>
+                    <span className="nerede-dir-count">{filteredGroups.length} hat</span>
+                  </div>
+                  {filteredGroups.length > 0 ? (
+                    <div className="nerede-line-groups">
+                      {filteredGroups.map((group) => (
+                        <div className="nerede-line-group" key={group.key}>
+                          <div className="nerede-line-group-head">
+                            <span
+                              className="nerede-line-badge"
+                              style={{
+                                backgroundColor: group.color,
+                                color: getLineInk(group.color)
+                              }}
+                            >
+                              {group.code}
+                            </span>
+                            <span className="nerede-line-group-main">
+                              <span className="nerede-line-group-title">{group.title}</span>
+                              <span className="nerede-line-group-sub">
+                                {group.activeCount} yön aktif
+                              </span>
+                            </span>
+                          </div>
+                          <div className="nerede-line-group-dirs">
+                            {group.directions.map((opt) => (
+                              <button
+                                type="button"
+                                key={opt.key}
+                                className="nerede-group-dir"
+                                onClick={() => pickDirection(opt)}
+                                aria-label={`${group.code} ${opt.dest} yönü`}
+                              >
+                                {Number(opt.direction) === 0 ? (
+                                  <ArrowRight size={17} aria-hidden="true" />
+                                ) : (
+                                  <ArrowLeft size={17} aria-hidden="true" />
+                                )}
+                                <span className="nerede-group-dir-label">
+                                  {opt.dest} yönü
+                                </span>
+                                <ChevronRight size={16} aria-hidden="true" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="nerede-empty">
+                      <span className="nerede-empty-icon">
+                        <Search size={20} />
+                      </span>
+                      <h3>Yön bulunamadı</h3>
+                      <p>“{dirQuery}” aramasına uyan bir hat veya yön yok.</p>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
