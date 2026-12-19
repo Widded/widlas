@@ -443,14 +443,83 @@
   line-height: 1.35;
 }
 
+/* Seçili yön kartı */
+.nerede-selected-dir {
+  margin: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  background: #101817;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.nerede-selected-dir:hover { background: #15211E; }
+
+.nerede-selected-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.nerede-selected-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.nerede-selected-eyebrow {
+  color: #93A39D;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+
+.nerede-selected-title {
+  color: #F4F8F6;
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nerede-selected-change {
+  color: #5EEAD4;
+  font-size: 12.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.nerede-selected-change.is-static { color: #93A39D; }
+.nerede-selected-dir:hover .nerede-selected-change:not(.is-static) { color: #99F6E4; }
+
 /* Durum satırı */
 .nerede-status-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 18px;
-  min-height: 40px;
-  font-size: 12px;
+  gap: 7px;
+  padding: 10px 20px 8px;
+  min-height: 38px;
+  font-size: 12.5px;
   flex-shrink: 0;
 }
 
@@ -463,24 +532,31 @@
 }
 
 .nerede-status-label { color: #F4F8F6; font-weight: 700; }
-.nerede-status-time { color: #93A39D; font-weight: 500; flex: 1; }
+
+.nerede-status-time {
+  color: #C7D2CE;
+  font-weight: 600;
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
 
 .nerede-refresh-btn {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-height: 36px;
   padding: 0 4px;
   background: none;
   border: none;
-  color: #C7D2CE;
+  color: #5EEAD4;
   font-family: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
 }
 
-.nerede-refresh-btn:hover { color: #F4F8F6; }
+.nerede-refresh-btn:hover { color: #99F6E4; }
 .nerede-refresh-btn:disabled { opacity: 0.6; cursor: default; }
 
 .nerede-inline-error {
@@ -503,22 +579,22 @@
 
 /* İlk araç kartı */
 .nerede-hero-card {
-  padding: 14px 14px 4px;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 16px 16px 4px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.065);
   background: #101817;
 }
 
 .nerede-hero-top {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: 12px;
 }
 
 .nerede-badge-lg {
-  min-width: 52px;
-  height: 48px;
-  padding: 0 8px;
+  width: 48px;
+  height: 46px;
+  padding: 0 6px;
   border-radius: 14px;
   display: flex;
   align-items: center;
@@ -528,26 +604,28 @@
   flex-shrink: 0;
 }
 
-.nerede-hero-main { flex: 1; min-width: 0; }
+.nerede-hero-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
 
 .nerede-hero-eyebrow {
   color: #5EEAD4;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.7px;
+  letter-spacing: 0.8px;
+  line-height: 1.2;
   text-transform: uppercase;
 }
 
-.nerede-hero-dest {
-  color: #F4F8F6;
-  font-size: 17.5px;
-  font-weight: 800;
-  line-height: 1.2;
-  margin-top: 2px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.nerede-hero-plate {
+  color: #C7D2CE;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  margin-top: 5px;
 }
 
 .nerede-hero-eta {
@@ -560,9 +638,9 @@
 }
 
 .nerede-hero-eta b {
-  font-size: 40px;
+  font-size: 34px;
   font-weight: 900;
-  letter-spacing: -1.2px;
+  letter-spacing: -1px;
   line-height: 1;
 }
 
@@ -572,46 +650,105 @@
   color: #C7D2CE;
 }
 
-.nerede-hero-info {
+.nerede-timeline { margin-top: 16px; }
+
+.nerede-track {
+  position: relative;
+  height: 32px;
+  margin: 0 2px;
+}
+
+.nerede-track-base {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.nerede-track-fill {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  z-index: 1;
+}
+
+.nerede-track-start,
+.nerede-track-end {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+}
+
+.nerede-track-start { left: 0; background: #6B7280; }
+.nerede-track-end { right: 0; background: #5EEAD4; }
+
+.nerede-track-bus {
+  position: absolute;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 5px #101817;
+  z-index: 2;
+}
+
+.nerede-track-labels {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 13px;
+  margin-top: 2px;
   color: #C7D2CE;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
-.nerede-hero-stops {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.nerede-track-target {
+  color: #5EEAD4;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-.nerede-hero-stops svg { color: #93A39D; flex-shrink: 0; }
-.nerede-hero-plate { color: #93A39D; font-weight: 600; letter-spacing: 0.2px; white-space: nowrap; }
-.nerede-hero-divider { height: 1px; background: rgba(255, 255, 255, 0.07); margin-top: 11px; }
+.nerede-hero-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.065);
+  margin-top: 12px;
+}
 
 .nerede-map-btn {
   width: 100%;
-  min-height: 44px;
+  min-height: 50px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   background: none;
   border: none;
-  padding: 0;
+  padding: 2px 0 4px;
   color: #5EEAD4;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
   text-align: left;
 }
 
 .nerede-map-btn span { flex: 1; }
+.nerede-map-btn svg { flex-shrink: 0; }
 .nerede-map-btn:hover { color: #99F6E4; }
 
 /* Sıradaki araçlar */
@@ -634,31 +771,30 @@
 }
 
 .nerede-count {
-  min-width: 24px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.075);
-  color: #C7D2CE;
-  font-size: 11px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  color: #93A39D;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.nerede-list { display: flex; flex-direction: column; gap: 9px; }
+.nerede-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  background: #101817;
+  overflow: hidden;
+}
 
-.nerede-row {
+.nerede-next-row {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 11px;
-  min-height: 72px;
-  padding: 11px 12px;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: #101817;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 16px;
+  background: none;
+  border: none;
   color: inherit;
   font-family: inherit;
   text-align: left;
@@ -666,59 +802,43 @@
   transition: background 0.15s ease;
 }
 
-.nerede-row:hover { background: #15211E; }
-.nerede-row > svg { color: #93A39D; flex-shrink: 0; }
+.nerede-next-row + .nerede-next-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.055);
+}
 
-.nerede-badge {
-  min-width: 44px;
-  height: 42px;
-  padding: 0 7px;
-  border-radius: 12px;
+.nerede-next-row:hover { background: rgba(255, 255, 255, 0.035); }
+
+.nerede-next-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 900;
-  flex-shrink: 0;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.nerede-row-main { flex: 1; min-width: 0; }
-
-.nerede-row-dest {
+.nerede-next-stops {
   color: #F4F8F6;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
-  line-height: 1.25;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  line-height: 1.3;
 }
 
-.nerede-row-sub {
+.nerede-next-plate {
   color: #93A39D;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  letter-spacing: 0.2px;
 }
 
-.nerede-eta-pill {
-  min-width: 48px;
-  height: 30px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.075);
+.nerede-next-eta {
   color: #F4F8F6;
-  font-size: 12px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
   flex-shrink: 0;
 }
+
+.nerede-next-row > svg { color: #93A39D; flex-shrink: 0; }
 
 /* Boş / hata / iskelet */
 .nerede-empty {

@@ -503,12 +503,24 @@ export default function NeredeLiveModal({
   const others = rows.slice(1);
   const initialLoading = loading && updatedAt == null && !error;
   const statusTime = updatedAt
-    ? `· ${fmtTime(updatedAt)}`
+    ? fmtTime(updatedAt)
     : error
-      ? '· Bağlanamadı'
+      ? 'Bağlanamadı'
       : loading
-        ? '· Güncelleniyor…'
-        : '· Bağlanıyor…';
+        ? 'Güncelleniyor…'
+        : 'Bağlanıyor…';
+  const selectedDirLabel = selectedDir
+    ? String(selectedDir.headSignText || '')
+        .split(' → ')
+        .map((part) => shortTerminalName(part))
+        .filter(Boolean)
+        .join(' → ') || `${selectedDir.dest} yönü`
+    : '';
+  const heroProgress = hero
+    ? hero.stopDiff != null
+      ? Math.max(0.16, Math.min(0.84, 0.68 - hero.stopDiff * 0.14))
+      : 0.5
+    : 0.5;
 
   return (
     <div className="nerede-backdrop" onClick={onClose}>
@@ -702,14 +714,14 @@ export default function NeredeLiveModal({
                 <>
                   <button
                     type="button"
-                    className="nerede-stop-card nerede-dir-card"
+                    className="nerede-selected-dir"
                     onClick={openDirectionChooser}
-                    aria-label={`Yön: ${selectedDir.code} ${selectedDir.dest} yönü${
+                    aria-label={`Seçili yön: ${selectedDir.code} ${selectedDirLabel}${
                       directionOptions.length > 1 ? '. Yön değiştir' : ''
                     }`}
                   >
                     <span
-                      className="nerede-badge"
+                      className="nerede-selected-badge"
                       style={{
                         backgroundColor: selectedDir.color,
                         color: getLineInk(selectedDir.color)
@@ -717,14 +729,15 @@ export default function NeredeLiveModal({
                     >
                       {selectedDir.code}
                     </span>
-                    <span className="nerede-stop-main">
-                      <span className="nerede-stop-eyebrow">Yön</span>
-                      <span className="nerede-stop-name">{selectedDir.dest} yönü</span>
-                      {selectedDir.headSignText ? (
-                        <span className="nerede-stop-sub">{selectedDir.headSignText}</span>
-                      ) : null}
+                    <span className="nerede-selected-main">
+                      <span className="nerede-selected-eyebrow">Seçili Yön</span>
+                      <span className="nerede-selected-title">{selectedDirLabel}</span>
                     </span>
-                    <span className="nerede-change-pill">
+                    <span
+                      className={`nerede-selected-change${
+                        directionOptions.length > 1 ? '' : ' is-static'
+                      }`}
+                    >
                       {directionOptions.length > 1 ? 'Değiştir' : 'Tek yön'}
                     </span>
                   </button>
@@ -792,7 +805,7 @@ export default function NeredeLiveModal({
                             </span>
                             <div className="nerede-hero-main">
                               <span className="nerede-hero-eyebrow">Yaklaşan İlk Araç</span>
-                              <div className="nerede-hero-dest">{selectedDir.dest}</div>
+                              {hero.plate && <span className="nerede-hero-plate">{hero.plate}</span>}
                             </div>
                             <div className="nerede-hero-eta">
                               <b>{hero.eta <= 0 ? '<1' : hero.eta}</b>
@@ -800,12 +813,33 @@ export default function NeredeLiveModal({
                             </div>
                           </div>
 
-                          <div className="nerede-hero-info">
-                            <span className="nerede-hero-stops">
-                              <Bus size={14} />
+                          <div className="nerede-timeline">
+                            <div className="nerede-track" aria-hidden="true">
+                              <span className="nerede-track-base" />
+                              <span
+                                className="nerede-track-fill"
+                                style={{
+                                  left: `${heroProgress * 100}%`,
+                                  backgroundColor: selectedDir.color
+                                }}
+                              />
+                              <span className="nerede-track-start" />
+                              <span className="nerede-track-end" />
+                              <span
+                                className="nerede-track-bus"
+                                style={{
+                                  left: `${heroProgress * 100}%`,
+                                  backgroundColor: selectedDir.color,
+                                  color: getLineInk(selectedDir.color)
+                                }}
+                              >
+                                <Bus size={14} />
+                              </span>
+                            </div>
+                            <div className="nerede-track-labels">
                               <span>{stopsTextOf(hero.stopDiff) || 'Yaklaşıyor'}</span>
-                            </span>
-                            {hero.plate && <span className="nerede-hero-plate">{hero.plate}</span>}
+                              <span className="nerede-track-target">Bu durak</span>
+                            </div>
                           </div>
 
                           <div className="nerede-hero-divider" />
@@ -826,14 +860,14 @@ export default function NeredeLiveModal({
                           <div className="nerede-others">
                             <div className="nerede-section-head">
                               <span className="nerede-section-title">Sıradaki Araçlar</span>
-                              <span className="nerede-count">{others.length}</span>
+                              <span className="nerede-count">{others.length} araç</span>
                             </div>
                             <div className="nerede-list">
                               {others.map((row) => (
                                 <button
                                   type="button"
                                   key={row.key}
-                                  className="nerede-row"
+                                  className="nerede-next-row"
                                   onClick={openLiveForSelected}
                                   aria-label={`${selectedDir.code} ${
                                     selectedDir.dest
@@ -841,24 +875,15 @@ export default function NeredeLiveModal({
                                     row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
                                   }. Canlı haritada gör`}
                                 >
-                                  <span
-                                    className="nerede-badge"
-                                    style={{
-                                      backgroundColor: selectedDir.color,
-                                      color: getLineInk(selectedDir.color)
-                                    }}
-                                  >
-                                    {selectedDir.code}
-                                  </span>
-                                  <span className="nerede-row-main">
-                                    <span className="nerede-row-dest">{selectedDir.dest}</span>
-                                    <span className="nerede-row-sub">
-                                      {[stopsTextOf(row.stopDiff), row.plate]
-                                        .filter(Boolean)
-                                        .join(' · ') || 'Yaklaşıyor'}
+                                  <span className="nerede-next-main">
+                                    <span className="nerede-next-stops">
+                                      {stopsTextOf(row.stopDiff) || 'Yaklaşıyor'}
                                     </span>
+                                    {row.plate && (
+                                      <span className="nerede-next-plate">{row.plate}</span>
+                                    )}
                                   </span>
-                                  <span className="nerede-eta-pill">
+                                  <span className="nerede-next-eta">
                                     {row.eta <= 0 ? '<1' : row.eta} dk
                                   </span>
                                   <ChevronRight size={16} aria-hidden="true" />

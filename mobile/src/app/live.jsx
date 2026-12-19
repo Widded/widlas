@@ -157,6 +157,14 @@ const directionGroupsForStop = (stop) => {
   );
 };
 
+const directionLabelOf = (dir) => {
+  const parts = String(dir?.headSignText || '')
+    .split(' → ')
+    .map((part) => shortTerminalName(part))
+    .filter(Boolean);
+  return parts.join(' → ') || `${dir?.dest || ''} yönü`;
+};
+
 const fmtDist = (m) => {
   if (m == null || !Number.isFinite(m)) return '';
   return m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(m)} m`;
@@ -438,6 +446,12 @@ export default function NeredeScreen() {
   const others = rows.slice(1);
   const initialLoading = loading && updatedAt == null && !error;
   const heroColor = selectedDir ? selectedDir.color : MINT;
+  const selectedDirLabel = selectedDir ? directionLabelOf(selectedDir) : '';
+  const heroProgress = hero
+    ? hero.stopDiff != null
+      ? Math.max(0.16, Math.min(0.84, 0.68 - hero.stopDiff * 0.14))
+      : 0.5
+    : 0.5;
 
   return (
     <View style={styles.root}>
@@ -650,69 +664,63 @@ export default function NeredeScreen() {
           ) : (
             <>
               <Pressable
-                style={({ pressed }) => [
-                  styles.stopCard,
-                  styles.dirCard,
-                  pressed && styles.stopCardPressed
-                ]}
+                style={({ pressed }) => [styles.selectedDir, pressed && styles.rowPressed]}
                 onPress={openDirectionChooser}
                 accessibilityRole="button"
-                accessibilityLabel={`Yön: ${selectedDir.code} ${selectedDir.dest} yönü${
+                accessibilityLabel={`Seçili yön: ${selectedDir.code} ${selectedDirLabel}${
                   directionOptions.length > 1 ? '. Yön değiştir' : ''
                 }`}
               >
-                <View
-                  style={[styles.badge, styles.dirBadge, { backgroundColor: selectedDir.color }]}
-                >
-                  <Text style={[styles.badgeText, { color: getLineInk(selectedDir.color) }]}>
+                <View style={[styles.selectedDirBadge, { backgroundColor: selectedDir.color }]}>
+                  <Text
+                    style={[styles.selectedDirBadgeText, { color: getLineInk(selectedDir.color) }]}
+                  >
                     {selectedDir.code}
                   </Text>
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.stopEyebrow}>YÖN</Text>
-                  <Text style={styles.dirTitle} numberOfLines={1}>
-                    {selectedDir.dest} yönü
-                  </Text>
-                  {selectedDir.headSignText ? (
-                    <Text style={styles.stopSub} numberOfLines={1}>
-                      {selectedDir.headSignText}
-                    </Text>
-                  ) : null}
-                </View>
-                <View style={styles.changePill}>
-                  <Text style={styles.changePillText}>
-                    {directionOptions.length > 1 ? 'Değiştir' : 'Tek yön'}
+                  <Text style={styles.selectedDirEyebrow}>SEÇİLİ YÖN</Text>
+                  <Text style={styles.selectedDirTitle} numberOfLines={1}>
+                    {selectedDirLabel}
                   </Text>
                 </View>
+                <Text
+                  style={[
+                    styles.selectedDirChange,
+                    directionOptions.length <= 1 && styles.selectedDirChangeStatic
+                  ]}
+                >
+                  {directionOptions.length > 1 ? 'Değiştir' : 'Tek yön'}
+                </Text>
               </Pressable>
 
               <View style={styles.statusRow}>
-            <View style={[styles.statusDot, offline && { backgroundColor: '#FBBF24' }]} />
-            <Text style={styles.statusLabel}>{offline ? 'Çevrimdışı' : 'Canlı'}</Text>
-            <Text style={styles.statusTime} numberOfLines={1} accessibilityLiveRegion="polite">
-              {updatedAt
-                ? `· ${fmtTime(updatedAt)}`
-                : error
-                  ? '· Bağlanamadı'
-                  : loading
-                    ? '· Güncelleniyor…'
-                    : '· Bağlanıyor…'}
-            </Text>
-            <Pressable
-              onPress={() => loadDirection(stop, selectedDir, false, true)}
-              style={({ pressed }) => [styles.refreshAction, pressed && styles.pressed]}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Yaklaşan araçları yenile"
-            >
-              {loading ? (
-                <ActivityIndicator size="small" color={MUTED} />
-              ) : (
-                <RefreshCw size={14} color={SUBTLE} />
-              )}
-              <Text style={styles.refreshActionText}>Yenile</Text>
-            </Pressable>
-          </View>
+                <View style={[styles.statusDot, offline && { backgroundColor: '#FBBF24' }]} />
+                <Text style={styles.statusLabel}>{offline ? 'Çevrimdışı' : 'Canlı'}</Text>
+                <Text style={styles.statusTime} numberOfLines={1} accessibilityLiveRegion="polite">
+                  {updatedAt
+                    ? fmtTime(updatedAt)
+                    : error
+                      ? 'Bağlanamadı'
+                      : loading
+                        ? 'Güncelleniyor…'
+                        : 'Bağlanıyor…'}
+                </Text>
+                <Pressable
+                  onPress={() => loadDirection(stop, selectedDir, false, true)}
+                  style={({ pressed }) => [styles.refreshAction, pressed && styles.pressed]}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Yaklaşan araçları yenile"
+                >
+                  {loading ? (
+                    <ActivityIndicator size="small" color={MINT_BRIGHT} />
+                  ) : (
+                    <RefreshCw size={14} color={MINT_BRIGHT} />
+                  )}
+                  <Text style={styles.refreshActionText}>Yenile</Text>
+                </Pressable>
+              </View>
 
           {error && updatedAt != null ? (
             <Text style={styles.inlineError}>{error}</Text>
@@ -749,9 +757,11 @@ export default function NeredeScreen() {
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={styles.heroEyebrow}>YAKLAŞAN İLK ARAÇ</Text>
-                      <Text style={styles.heroDest} numberOfLines={2}>
-                        {selectedDir.dest}
-                      </Text>
+                      {hero.plate ? (
+                        <Text style={styles.heroPlate} numberOfLines={1}>
+                          {hero.plate}
+                        </Text>
+                      ) : null}
                     </View>
                     <View style={styles.heroEtaBox}>
                       <Text style={styles.heroEtaNum}>
@@ -761,18 +771,38 @@ export default function NeredeScreen() {
                     </View>
                   </View>
 
-                  <View style={styles.heroInfoRow}>
-                    <View style={styles.heroStopsWrap}>
-                      <Bus size={14} color={MUTED} />
-                      <Text style={styles.heroStops} numberOfLines={1}>
+                  <View style={styles.timeline}>
+                    <View style={styles.track}>
+                      <View style={styles.trackBase} />
+                      <View
+                        style={[
+                          styles.trackFill,
+                          {
+                            left: `${heroProgress * 100}%`,
+                            backgroundColor: selectedDir.color
+                          }
+                        ]}
+                      />
+                      <View style={styles.trackStart} />
+                      <View style={styles.trackEnd} />
+                      <View
+                        style={[
+                          styles.trackBus,
+                          {
+                            left: `${heroProgress * 100}%`,
+                            backgroundColor: selectedDir.color
+                          }
+                        ]}
+                      >
+                        <Bus size={14} color={getLineInk(selectedDir.color)} />
+                      </View>
+                    </View>
+                    <View style={styles.trackLabels}>
+                      <Text style={styles.trackLabel}>
                         {stopsTextOf(hero.stopDiff) || 'Yaklaşıyor'}
                       </Text>
+                      <Text style={styles.trackTarget}>Bu durak</Text>
                     </View>
-                    {hero.plate ? (
-                      <Text style={styles.heroPlate} numberOfLines={1}>
-                        {hero.plate}
-                      </Text>
-                    ) : null}
                   </View>
 
                   <View style={styles.heroDivider} />
@@ -793,44 +823,38 @@ export default function NeredeScreen() {
                   <View style={styles.othersSection}>
                     <View style={styles.sectionHead}>
                       <Text style={styles.sectionTitle}>SIRADAKİ ARAÇLAR</Text>
-                      <View style={styles.countPill}>
-                        <Text style={styles.countText}>{others.length}</Text>
-                      </View>
+                      <Text style={styles.countText}>{others.length} araç</Text>
                     </View>
-
-                    {others.map((row) => (
-                      <Pressable
-                        key={row.key}
-                        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                        onPress={() => openLiveMap(selectedDir)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${selectedDir.code} ${selectedDir.dest} yönü, ${
-                          row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
-                        }. Canlı haritada gör`}
-                      >
-                        <View style={[styles.badge, { backgroundColor: heroColor }]}>
-                          <Text style={[styles.badgeText, { color: getLineInk(heroColor) }]}>
-                            {selectedDir.code}
-                          </Text>
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.rowDest} numberOfLines={2}>
-                            {selectedDir.dest}
-                          </Text>
-                          <Text style={styles.rowSub} numberOfLines={1}>
-                            {[stopsTextOf(row.stopDiff), row.plate]
-                              .filter(Boolean)
-                              .join(' · ') || 'Yaklaşıyor'}
-                          </Text>
-                        </View>
-                        <View style={styles.etaChip}>
-                          <Text style={styles.etaChipText}>
+                    <View style={styles.nextCard}>
+                      {others.map((row, idx) => (
+                        <Pressable
+                          key={row.key}
+                          style={({ pressed }) => [
+                            styles.nextRow,
+                            idx > 0 && styles.nextRowBorder,
+                            pressed && styles.nextRowPressed
+                          ]}
+                          onPress={() => openLiveMap(selectedDir)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${selectedDir.code} ${selectedDir.dest} yönü, ${
+                            row.eta <= 0 ? '1 dakikadan az' : `${row.eta} dakika`
+                          }. Canlı haritada gör`}
+                        >
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.nextStops}>
+                              {stopsTextOf(row.stopDiff) || 'Yaklaşıyor'}
+                            </Text>
+                            {row.plate ? (
+                              <Text style={styles.nextPlate}>{row.plate}</Text>
+                            ) : null}
+                          </View>
+                          <Text style={styles.nextEta}>
                             {row.eta <= 0 ? '<1' : row.eta} dk
                           </Text>
-                        </View>
-                        <ChevronRight size={16} color={MUTED} />
-                      </Pressable>
-                    ))}
+                          <ChevronRight size={16} color={MUTED} />
+                        </Pressable>
+                      ))}
+                    </View>
                   </View>
                 ) : null}
               </>
@@ -1245,26 +1269,61 @@ const styles = StyleSheet.create({
   dirBadge: { minWidth: 42, height: 38, borderRadius: 12 },
   dirTitle: { color: TEXT, fontSize: 15.5, fontWeight: '800', lineHeight: 19, marginTop: 1 },
 
+  // Seçili yön kartı
+  selectedDir: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 16,
+    minHeight: 64,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD
+  },
+  selectedDirBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  selectedDirBadgeText: { fontSize: 15, fontWeight: '900' },
+  selectedDirEyebrow: { color: MUTED, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.7 },
+  selectedDirTitle: { color: TEXT, fontSize: 14.5, fontWeight: '800', lineHeight: 18, marginTop: 2 },
+  selectedDirChange: { color: MINT_BRIGHT, fontSize: 12.5, fontWeight: '700', flexShrink: 0 },
+  selectedDirChangeStatic: { color: MUTED },
+
   // Canlı durum satırı
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 18,
+    gap: 7,
+    paddingHorizontal: 20,
     paddingVertical: 8,
-    minHeight: 40
+    minHeight: 38
   },
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE_GREEN },
-  statusLabel: { color: TEXT, fontSize: 12, fontWeight: '700' },
-  statusTime: { flex: 1, color: MUTED, fontSize: 12, fontWeight: '500' },
+  statusLabel: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
+  statusTime: {
+    flex: 1,
+    color: SUBTLE,
+    fontSize: 12.5,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.2
+  },
   refreshAction: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     minHeight: 36,
     paddingHorizontal: 4
   },
-  refreshActionText: { color: SUBTLE, fontSize: 12, fontWeight: '600' },
+  refreshActionText: { color: MINT_BRIGHT, fontSize: 12, fontWeight: '700' },
   inlineError: {
     color: '#FCA5A5',
     fontSize: 11.5,
@@ -1277,19 +1336,19 @@ const styles = StyleSheet.create({
 
   // İlk araç kartı
   heroCard: {
-    paddingHorizontal: 14,
-    paddingTop: 14,
+    paddingHorizontal: 16,
+    paddingTop: 16,
     paddingBottom: 4,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: CARD_BORDER,
     backgroundColor: CARD
   },
-  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
+  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   heroBadge: {
-    minWidth: 52,
-    height: 48,
-    paddingHorizontal: 8,
+    width: 48,
+    height: 46,
+    paddingHorizontal: 6,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1298,11 +1357,18 @@ const styles = StyleSheet.create({
   heroBadgeText: { fontSize: 16, fontWeight: '900' },
   heroEyebrow: {
     color: MINT_BRIGHT,
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.7
+    letterSpacing: 0.8,
+    lineHeight: 14
   },
-  heroDest: { color: TEXT, fontSize: 17.5, fontWeight: '800', lineHeight: 21, marginTop: 2 },
+  heroPlate: {
+    color: SUBTLE,
+    fontSize: 12.5,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+    marginTop: 5
+  },
   heroEtaBox: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -1310,39 +1376,91 @@ const styles = StyleSheet.create({
     marginLeft: 4,
     flexShrink: 0
   },
-  heroEtaNum: { color: TEXT, fontSize: 40, fontWeight: '900', letterSpacing: -1.2, lineHeight: 42 },
+  heroEtaNum: { color: TEXT, fontSize: 34, fontWeight: '900', letterSpacing: -1, lineHeight: 36 },
   heroEtaUnit: { color: SUBTLE, fontSize: 12, fontWeight: '700' },
 
-  heroInfoRow: {
+  timeline: { marginTop: 16 },
+  track: { height: 32, marginHorizontal: 2, position: 'relative' },
+  trackBase: {
+    position: 'absolute',
+    left: 8,
+    right: 8,
+    top: 14.5,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.16)'
+  },
+  trackFill: {
+    position: 'absolute',
+    right: 8,
+    top: 14.5,
+    height: 3,
+    borderRadius: 2,
+    zIndex: 1
+  },
+  trackStart: {
+    position: 'absolute',
+    left: 0,
+    top: 12,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#6B7280',
+    zIndex: 3
+  },
+  trackEnd: {
+    position: 'absolute',
+    right: 0,
+    top: 12,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: MINT_BRIGHT,
+    zIndex: 3
+  },
+  trackBus: {
+    position: 'absolute',
+    top: -3,
+    width: 38,
+    height: 38,
+    marginLeft: -19,
+    borderRadius: 19,
+    borderWidth: 5,
+    borderColor: CARD,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2
+  },
+  trackLabels: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    marginTop: 13
-  },
-  heroStopsWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
-  heroStops: { color: SUBTLE, fontSize: 12, fontWeight: '600' },
-  heroPlate: { color: MUTED, fontSize: 12, fontWeight: '600', letterSpacing: 0.2 },
-
-  heroDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginTop: 11 },
-  mapBtn: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     marginTop: 2
   },
+  trackLabel: { color: SUBTLE, fontSize: 12.5, fontWeight: '600' },
+  trackTarget: { color: MINT_BRIGHT, fontSize: 12.5, fontWeight: '700' },
+
+  heroDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.065)', marginTop: 12 },
+  mapBtn: {
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 2,
+    paddingVertical: 2
+  },
   mapBtnPressed: { opacity: 0.78 },
-  mapBtnText: { flex: 1, color: MINT_BRIGHT, fontSize: 13, fontWeight: '700' },
+  mapBtnText: { flex: 1, color: MINT_BRIGHT, fontSize: 13.5, fontWeight: '700' },
 
   // Sıradaki araçlar
-  othersSection: { marginTop: 18, gap: 9 },
+  othersSection: { marginTop: 18 },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 2,
-    marginBottom: 2
+    marginBottom: 10
   },
   sectionTitle: {
     color: MUTED,
@@ -1350,16 +1468,27 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.8
   },
-  countPill: {
-    minWidth: 24,
-    height: 22,
-    paddingHorizontal: 6,
-    borderRadius: 11,
-    backgroundColor: PILL_BG,
-    alignItems: 'center',
-    justifyContent: 'center'
+  countText: { color: MUTED, fontSize: 12, fontWeight: '600' },
+  nextCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD,
+    overflow: 'hidden'
   },
-  countText: { color: SUBTLE, fontSize: 11, fontWeight: '700' },
+  nextRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 64,
+    paddingHorizontal: 16,
+    paddingVertical: 12
+  },
+  nextRowBorder: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.055)' },
+  nextRowPressed: { backgroundColor: 'rgba(255,255,255,0.035)' },
+  nextStops: { color: TEXT, fontSize: 14, fontWeight: '700', lineHeight: 18 },
+  nextPlate: { color: MUTED, fontSize: 12, fontWeight: '500', letterSpacing: 0.2, marginTop: 4 },
+  nextEta: { color: TEXT, fontSize: 13.5, fontWeight: '800' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
