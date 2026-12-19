@@ -147,18 +147,49 @@ const resolveTargetStop = (targetDir, pos) => {
   return best;
 };
 
+const OPPOSITE_PLATFORM_MAX_METERS = 100;
+
 // Durakta duran hatları, her hattın mantıksal duraktan geçen yönleriyle gruplar.
+// Karşı yönün durağı farklı adla (ör. Gazimihal ↔ Cumhuriyet İlk Okulu) yakındaysa onu da eşler.
 const directionGroupsForStop = (stopGroup) => {
   if (!stopGroup?.members?.length) return [];
   const groups = [];
   Object.values(etusLines).forEach((line) => {
+    const lineDirs = line.directions || [];
     const directions = [];
-    (line.directions || []).forEach((dir, idx) => {
+    lineDirs.forEach((dir, idx) => {
       const ids = dir.stopIds || [];
-      const targetStops = stopGroup.members.filter((member) =>
+      let targetStops = stopGroup.members.filter((member) =>
         ids.some((sid) => String(sid) === String(member.id))
       );
-      if (!targetStops.length) return;
+      if (!targetStops.length) {
+        const oppositeServes = lineDirs.some(
+          (otherDir, otherIdx) =>
+            otherIdx !== idx &&
+            (otherDir.stopIds || []).some((sid) =>
+              stopGroup.members.some((member) => String(member.id) === String(sid))
+            )
+        );
+        if (!oppositeServes) return;
+        let nearest = null;
+        ids.forEach((sid) => {
+          const candidate = allStopsDB[String(sid)];
+          if (!candidate || !Number.isFinite(candidate.lat) || !Number.isFinite(candidate.lon)) {
+            return;
+          }
+          stopGroup.members.forEach((member) => {
+            const distance = haversineMeters(member.lat, member.lon, candidate.lat, candidate.lon);
+            if (
+              distance <= OPPOSITE_PLATFORM_MAX_METERS &&
+              (!nearest || distance < nearest.distance)
+            ) {
+              nearest = { stop: candidate, distance };
+            }
+          });
+        });
+        if (!nearest) return;
+        targetStops = [nearest.stop];
+      }
       const headSign = dir.headSign || '';
       directions.push({
         key: `${line.code}_${idx}`,
