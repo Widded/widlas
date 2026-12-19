@@ -12,6 +12,37 @@ import { mapProvider, mapCustomStyle } from '../../lib/mapStyle';
 import { useApp } from '../../state/AppContext';
 import { colors } from '../../theme';
 
+// Resmi hat çizgisi ile durak koordinatı 20-25 m kayabiliyor; haritadaki durak
+// işaretlerini en yakın çizgi noktasına oturt (veri ve çizgi resmi kalır).
+const STOP_SNAP_MAX_METERS = 60;
+const projectStopToPath = (stop, path) => {
+  const fallback = { latitude: stop.lat, longitude: stop.lon };
+  if (!Array.isArray(path) || path.length < 2) return fallback;
+  const kx = Math.cos((stop.lat * Math.PI) / 180) * 111320;
+  const ky = 110540;
+  let best = null;
+  for (let i = 1; i < path.length; i += 1) {
+    const a = path[i - 1];
+    const b = path[i];
+    if (![a[0], a[1], b[0], b[1]].every(Number.isFinite)) continue;
+    const ax = (a[1] - stop.lon) * kx;
+    const ay = (a[0] - stop.lat) * ky;
+    const dx = (b[1] - stop.lon) * kx - ax;
+    const dy = (b[0] - stop.lat) * ky - ay;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 ? -(ax * dx + ay * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const x = ax + t * dx;
+    const y = ay + t * dy;
+    const d2 = x * x + y * y;
+    if (!best || d2 < best.d2) {
+      best = { d2, latitude: stop.lat + y / ky, longitude: stop.lon + x / kx };
+    }
+  }
+  if (!best || Math.sqrt(best.d2) > STOP_SNAP_MAX_METERS) return fallback;
+  return { latitude: best.latitude, longitude: best.longitude };
+};
+
 export default function LineDetailScreen() {
   const { code } = useLocalSearchParams();
   const router = useRouter();
@@ -35,7 +66,8 @@ export default function LineDetailScreen() {
     () =>
       (dir?.stopIds || [])
         .map((id) => allStopsDB[id])
-        .filter((s) => s && Number.isFinite(s.lat) && Number.isFinite(s.lon)),
+        .filter((s) => s && Number.isFinite(s.lat) && Number.isFinite(s.lon))
+        .map((s) => ({ ...s, mapPos: projectStopToPath(s, dir?.path) })),
     [dir]
   );
 
@@ -122,7 +154,7 @@ export default function LineDetailScreen() {
             idx === 0 || idx === stops.length - 1 ? (
               <Marker
                 key={`stop_marker_${stop.id}_${idx}`}
-                coordinate={{ latitude: stop.lat, longitude: stop.lon }}
+                coordinate={stop.mapPos}
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
@@ -131,7 +163,7 @@ export default function LineDetailScreen() {
             ) : (
               <Circle
                 key={`stop_circle_${stop.id}_${idx}`}
-                center={{ latitude: stop.lat, longitude: stop.lon }}
+                center={stop.mapPos}
                 radius={14}
                 fillColor={colors.surface}
                 strokeColor={color}

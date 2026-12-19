@@ -29,6 +29,38 @@ function getDistanceMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Resmi hat çizgisi ile durak koordinatı 20-25 m kayabiliyor; durak rozetini
+// en yakın çizgi noktasına oturt ki işaretçi parkta/karşı şeritte kalmasın.
+const STOP_SNAP_MAX_METERS = 60;
+
+function projectStopToPath(stop, path) {
+  const fallback = [stop.lat, stop.lon];
+  if (!Array.isArray(path) || path.length < 2) return fallback;
+  const kx = Math.cos((stop.lat * Math.PI) / 180) * 111320;
+  const ky = 110540;
+  let best = null;
+  for (let i = 1; i < path.length; i += 1) {
+    const a = path[i - 1];
+    const b = path[i];
+    if (![a[0], a[1], b[0], b[1]].every(Number.isFinite)) continue;
+    const ax = (a[1] - stop.lon) * kx;
+    const ay = (a[0] - stop.lat) * ky;
+    const dx = (b[1] - stop.lon) * kx - ax;
+    const dy = (b[0] - stop.lat) * ky - ay;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 ? -(ax * dx + ay * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const x = ax + t * dx;
+    const y = ay + t * dy;
+    const d2 = x * x + y * y;
+    if (!best || d2 < best.d2) {
+      best = { d2, lat: stop.lat + y / ky, lon: stop.lon + x / kx };
+    }
+  }
+  if (!best || Math.sqrt(best.d2) > STOP_SNAP_MAX_METERS) return fallback;
+  return [best.lat, best.lon];
+}
+
 // Pusula açısını Türkçe yön kısaltmasına çevirir (K, KD, D...)
 const CARDINAL_DIRECTIONS = ['K', 'KD', 'D', 'GD', 'G', 'GB', 'B', 'KB'];
 function headingToCardinal(deg) {
@@ -809,11 +841,12 @@ const MapArea = React.memo(function MapArea({
 
         {/* Direct Route Prominent Stops with Direction Arrows */}
         {activeRoute && !activeRoute.isTransfer && directStops.map((stop, idx) => {
+          const pos = projectStopToPath(stop, directGeometry);
           if (idx === 0) {
             return (
               <Marker
                 key={`sstop_${idx}_${stop.id || stop.lat}`}
-                position={[stop.lat, stop.lon]}
+                position={pos}
                 icon={createStartStopIcon(activeRoute.color || '#3B82F6')}
                 riseOnHover
                 zIndexOffset={1000}
@@ -826,7 +859,7 @@ const MapArea = React.memo(function MapArea({
             return (
               <Marker
                 key={`estop_${idx}_${stop.id || stop.lat}`}
-                position={[stop.lat, stop.lon]}
+                position={pos}
                 icon={createEndStopIcon(activeRoute.color || '#3B82F6')}
                 riseOnHover
                 zIndexOffset={1000}
@@ -843,7 +876,7 @@ const MapArea = React.memo(function MapArea({
           return (
             <Marker
               key={`mstop_${idx}_${stop.id || stop.lat}`}
-              position={[stop.lat, stop.lon]}
+              position={pos}
               icon={createIntermediateStopIcon(bearing, activeRoute.color || '#3B82F6')}
               riseOnHover
             >
@@ -913,11 +946,12 @@ const MapArea = React.memo(function MapArea({
 
             {/* Leg 1 Stops */}
             {transferLeg1Stops.map((stop, idx) => {
+              const pos = projectStopToPath(stop, transferGeometry1);
               if (idx === 0) {
                 return (
                   <Marker
                     key={`t1_start_${idx}`}
-                    position={[stop.lat, stop.lon]}
+                    position={pos}
                     icon={createStartStopIcon(activeRoute.color || '#3B82F6')}
                     riseOnHover
                     zIndexOffset={1000}
@@ -930,7 +964,7 @@ const MapArea = React.memo(function MapArea({
                 return (
                   <Marker
                     key={`t1_trans_${idx}`}
-                    position={[stop.lat, stop.lon]}
+                    position={pos}
                     icon={createTransferStopIcon(activeRoute.color || '#3B82F6', activeRoute.color2 || '#F59E0B')}
                     riseOnHover
                     zIndexOffset={900}
@@ -945,7 +979,7 @@ const MapArea = React.memo(function MapArea({
               return (
                 <Marker
                   key={`t1_mid_${idx}`}
-                  position={[stop.lat, stop.lon]}
+                  position={pos}
                   icon={createIntermediateStopIcon(bearing, activeRoute.color || '#3B82F6')}
                   riseOnHover
                 >
@@ -956,12 +990,13 @@ const MapArea = React.memo(function MapArea({
 
             {/* Leg 2 Stops */}
             {transferLeg2Stops.map((stop, idx) => {
+              const pos = projectStopToPath(stop, transferGeometry2);
               if (idx === 0) return null; // Already rendered as transfer stop in Leg 1
               if (idx === transferLeg2Stops.length - 1) {
                 return (
                   <Marker
                     key={`t2_end_${idx}`}
-                    position={[stop.lat, stop.lon]}
+                    position={pos}
                     icon={createEndStopIcon(activeRoute.color2 || '#F59E0B')}
                     riseOnHover
                     zIndexOffset={1000}
@@ -976,7 +1011,7 @@ const MapArea = React.memo(function MapArea({
               return (
                 <Marker
                   key={`t2_mid_${idx}`}
-                  position={[stop.lat, stop.lon]}
+                  position={pos}
                   icon={createIntermediateStopIcon(bearing, activeRoute.color2 || '#F59E0B')}
                   riseOnHover
                 >
@@ -1025,12 +1060,13 @@ const MapArea = React.memo(function MapArea({
               {stopIds.map((sid, i) => {
                 const stop = allStopsDB[sid];
                 if (!stop || !isValidCoord([stop.lat, stop.lon])) return null;
+                const pos = projectStopToPath(stop, path);
 
                 if (i === 0) {
                   return (
                     <Marker
                       key={`line_s_${sid}_${i}`}
-                      position={[stop.lat, stop.lon]}
+                      position={pos}
                       icon={createStartStopIcon(lineColor)}
                       riseOnHover
                       zIndexOffset={1000}
@@ -1043,7 +1079,7 @@ const MapArea = React.memo(function MapArea({
                   return (
                     <Marker
                       key={`line_e_${sid}_${i}`}
-                      position={[stop.lat, stop.lon]}
+                      position={pos}
                       icon={createEndStopIcon(lineColor)}
                       riseOnHover
                       zIndexOffset={1000}
@@ -1060,7 +1096,7 @@ const MapArea = React.memo(function MapArea({
                 return (
                   <Marker
                     key={`line_m_${sid}_${i}`}
-                    position={[stop.lat, stop.lon]}
+                    position={pos}
                     icon={createIntermediateStopIcon(bearing, lineColor)}
                     riseOnHover
                   >
