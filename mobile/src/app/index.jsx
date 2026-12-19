@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View
@@ -31,6 +30,7 @@ import { INITIAL_REGION, mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
+import RecentSheet from '../components/RecentSheet';
 import { OfflineBanner } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { colors, radius } from '../theme';
@@ -69,6 +69,7 @@ export default function HomeScreen() {
   } = useApp();
 
   const [searchOpen, setSearchOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [searchTarget, setSearchTarget] = useState('to');
   const [pickTarget, setPickTarget] = useState(null);
   const [nearbyEta, setNearbyEta] = useState([]);
@@ -332,13 +333,23 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         ) : (
-          <Pressable style={styles.searchPill} onPress={() => openSearch('to')}>
-            <View style={styles.searchDot} />
-            <Text style={styles.searchText} numberOfLines={1}>
-              {toLocation?.name || 'Nereye gitmek istiyorsun?'}
-            </Text>
-            <Search size={17} color={colors.muted} />
-          </Pressable>
+          <View style={styles.searchRow}>
+            <Pressable style={styles.searchPill} onPress={() => openSearch('to')}>
+              <View style={styles.searchDot} />
+              <Text style={styles.searchText} numberOfLines={1}>
+                {toLocation?.name || 'Nereye gitmek istiyorsun?'}
+              </Text>
+              <Search size={17} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              style={styles.historyBtn}
+              onPress={() => setHistoryOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Son aramalar"
+            >
+              <History size={20} color={colors.text} />
+            </Pressable>
+          </View>
         )}
 
         {routes && activeRoute && (
@@ -362,28 +373,6 @@ export default function HomeScreen() {
               <Text style={styles.pickCancel}>İptal</Text>
             </Pressable>
           </View>
-        )}
-
-        {!routes && recentPlaces.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.recentRow}
-            contentContainerStyle={styles.recentRowContent}
-          >
-            {recentPlaces.slice(0, 4).map((place, idx) => (
-              <Pressable
-                key={`recent_${idx}_${place.name}`}
-                style={styles.recentChip}
-                onPress={() => selectDestination(place)}
-              >
-                <History size={12} color={colors.dim} />
-                <Text style={styles.recentChipText} numberOfLines={1}>
-                  {place.name}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
         )}
 
         {!routes && !pickTarget && nearbyStop && (
@@ -498,6 +487,13 @@ export default function HomeScreen() {
         </View>
       )}
 
+      <RecentSheet
+        visible={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        places={recentPlaces}
+        onSelect={(place) => selectDestination(place)}
+      />
+
       <SearchSheet
         visible={searchOpen}
         onClose={() => setSearchOpen(false)}
@@ -518,7 +514,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   map: { flex: 1 },
   topWrap: { position: 'absolute', left: 14, right: 14, gap: 10 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   searchPill: {
+    flex: 1,
     height: 54,
     borderRadius: 18,
     backgroundColor: 'rgba(17, 21, 27, 0.94)',
@@ -528,6 +526,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10
+  },
+  historyBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: 'rgba(17, 21, 27, 0.94)',
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   searchDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#F87171' },
   searchText: { flex: 1, color: colors.text, fontSize: 15, fontWeight: '600' },
@@ -579,21 +587,6 @@ const styles = StyleSheet.create({
   },
   pickBannerText: { flex: 1, color: colors.text, fontSize: 12.5, fontWeight: '600' },
   pickCancel: { color: colors.muted, fontSize: 12, fontWeight: '700' },
-  recentRow: { marginHorizontal: -14 },
-  recentRowContent: { paddingHorizontal: 14, gap: 6 },
-  recentChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(17, 21, 27, 0.9)',
-    borderWidth: 1,
-    borderColor: colors.border,
-    maxWidth: 190
-  },
-  recentChipText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   nearbyCard: {
     flexDirection: 'row',
     alignItems: 'center',
