@@ -3,9 +3,10 @@ import {
   Search,
   X,
   Bus,
-  ChevronDown,
-  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Eye,
+  Map as MapIcon,
   MapPin,
   ArrowRight,
   ArrowLeftRight
@@ -34,6 +35,13 @@ const normalizeTr = (str = '') => {
     .replace(/ç/g, 'c')
     .trim();
 };
+
+const formatHeadSign = (headSign) =>
+  String(headSign || '')
+    .split(' - ')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' → ');
 
 const CAMPUS_KEYWORDS = ['fakulte', 'universite', 'balkan', 'yerleske', 'kyk', 'tip', 'kampus', 'eczacilik', 'aysekadin'];
 const OTOGAR_KEYWORDS = ['otogar', 'terminal'];
@@ -146,22 +154,36 @@ export default function LinesExplorerModal({
   return (
     <div className="lines-modal-backdrop" onClick={onClose}>
       <div className="lines-modal-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="search-modal-grabber-box">
-          <div className="search-modal-grabber" />
+        <div className="lines-breadcrumb">Nerede? Hatlar</div>
+        <div className="lines-topbar">
+          <button
+            type="button"
+            className="lines-icon-btn"
+            onClick={onClose}
+            title="Geri"
+            aria-label="Geri"
+          >
+            <ChevronLeft size={22} />
+          </button>
+          <button
+            type="button"
+            className="lines-harita-btn"
+            onClick={onClose}
+            aria-label="Haritaya dön"
+          >
+            <MapIcon size={15} />
+            Harita
+          </button>
         </div>
 
         {/* Header */}
         <div className="lines-header">
           <div className="lines-header-text">
-            <span className="lines-eyebrow">ETUS · Edirne</span>
             <h2 className="lines-title">Hatlar</h2>
             <span className="lines-subtitle">
               {allLines.length} hat · {totalStops} durak
             </span>
           </div>
-          <button className="search-modal-close-btn" onClick={onClose} title="Kapat" aria-label="Kapat">
-            <X size={17} />
-          </button>
         </div>
 
         {/* Search */}
@@ -200,6 +222,10 @@ export default function LinesExplorerModal({
         </div>
 
         {/* List */}
+        <div className="lines-section-head">
+          <span className="lines-section-title">TÜM HATLAR</span>
+          <span className="lines-section-count">{filteredLines.length} hat</span>
+        </div>
         <div className="lines-scroll-list">
           {filteredLines.length === 0 ? (
             <div className="search-empty-state">
@@ -208,7 +234,8 @@ export default function LinesExplorerModal({
               <p className="search-empty-sub">Farklı bir hat kodu (1A, 3, 7) veya durak adı deneyin.</p>
             </div>
           ) : (
-            filteredLines.map(({ line, matchedStop }) => {
+            <div className="lines-list-card">
+              {filteredLines.map(({ line, matchedStop }) => {
               const color = getLineColor(line.code, line.color);
               const dir = line.directions?.[activeDirIdx] || line.directions?.[0];
               const expanded = expandedLineCode === line.code;
@@ -234,7 +261,11 @@ export default function LinesExplorerModal({
                   >
                     <span className="lines-code-badge">{line.code}</span>
                     <span className="lines-card-main">
-                      <span className="lines-card-title">{line.directions?.[0]?.headSign || line.name || `Hat ${line.code}`}</span>
+                      <span className="lines-card-title">
+                        {formatHeadSign(
+                          line.directions?.[0]?.headSign || line.name || `Hat ${line.code}`
+                        )}
+                      </span>
                       <span className="lines-card-meta">
                         <span>{stopCount} durak</span>
                         <span className="lines-meta-dot" />
@@ -250,7 +281,7 @@ export default function LinesExplorerModal({
                       </span>
                     </span>
                     <span className="lines-card-chevron">
-                      {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                      <ChevronRight size={18} />
                     </span>
                   </button>
 
@@ -328,7 +359,8 @@ export default function LinesExplorerModal({
                   )}
                 </article>
               );
-            })
+            })}
+            </div>
           )}
         </div>
       </div>
