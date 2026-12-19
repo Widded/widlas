@@ -22,7 +22,6 @@ import SavedPlacesModal from './components/SavedPlacesModal';
 import HomeMenuModal from './components/HomeMenuModal';
 import BusLiveModal from './components/BusLiveModal';
 import NeredeLiveModal from './components/NeredeLiveModal';
-import StopLiveModal from './components/StopLiveModal';
 import ShareLocationModal from './components/ShareLocationModal';
 import WalkGuidance from './components/WalkGuidance';
 import { calculateSmartRoute } from './data/routes';
@@ -72,7 +71,6 @@ export default function App() {
   const [busLiveOpen, setBusLiveOpen] = useState(false);
   const [liveVehicles, setLiveVehicles] = useState(null); // { code, color, vehicles, updatedAt }
   const [neredeOpen, setNeredeOpen] = useState(false);
-  const [stopLiveOpen, setStopLiveOpen] = useState(false);
 
   // Home: son hedefler + en yakın durak (konum varsa)
   const [recentPlaces, setRecentPlaces] = useState(() => loadRecentPlaces());
@@ -1127,14 +1125,7 @@ export default function App() {
         onShowVehicles={handleShowVehicles}
       />
 
-      {/* 8c. Stop Live Modal */}
-      <StopLiveModal
-        isOpen={stopLiveOpen}
-        onClose={() => setStopLiveOpen(false)}
-        userLocation={liveLocation}
-      />
-
-      {/* 8d. Nerede? varış panosu */}
+      {/* 8c. Nerede? varış panosu */}
       <NeredeLiveModal
         isOpen={neredeOpen}
         onClose={() => setNeredeOpen(false)}
@@ -1177,10 +1168,6 @@ export default function App() {
         onOpenBusLive={() => {
           setHomeMenuOpen(false);
           setNeredeOpen(true);
-        }}
-        onOpenStopLive={() => {
-          setHomeMenuOpen(false);
-          setStopLiveOpen(true);
         }}
         onOpenLines={() => {
           setHomeMenuOpen(false);

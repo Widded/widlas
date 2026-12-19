@@ -356,7 +356,7 @@ export default function HomeScreen() {
               tracksViewChanges={false}
               anchor={{ x: 0.5, y: 0.5 }}
               onPress={() =>
-                router.push({ pathname: '/stop-live', params: { stopId: stop.id } })
+                router.push({ pathname: '/live', params: { stopId: stop.id } })
               }
             >
               <View style={[styles.stopDot, idx === 0 && styles.stopDotNearest]}>
@@ -513,7 +513,7 @@ export default function HomeScreen() {
           <Pressable
             style={({ pressed }) => [styles.nearbyCard, pressed && styles.pressed]}
             onPress={() =>
-              router.push({ pathname: '/stop-live', params: { stopId: nearbyStop.stop.id } })
+              router.push({ pathname: '/live', params: { stopId: nearbyStop.stop.id } })
             }
             accessibilityRole="button"
             accessibilityLabel={`Yakındaki durak ${nearbyStop.stop.name}, ${Math.round(
@@ -641,30 +641,19 @@ export default function HomeScreen() {
           <View style={[styles.dock, { bottom: insets.bottom + 14 }]}>
             <Pressable
               style={({ pressed }) => [styles.dockItem, pressed && styles.dockItemPressed]}
-              onPress={() => router.push('/live')}
+              onPress={() =>
+                router.push(
+                  nearbyStop
+                    ? { pathname: '/live', params: { stopId: nearbyStop.stop.id } }
+                    : '/live'
+                )
+              }
               accessibilityRole="button"
               accessibilityLabel="Otobüs Nerede?"
             >
               <Bus size={19} color={colors.text} />
               <Text style={styles.dockText} numberOfLines={1}>
                 Nerede
-              </Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.dockItem, pressed && styles.dockItemPressed]}
-              onPress={() =>
-                router.push(
-                  nearbyStop
-                    ? { pathname: '/stop-live', params: { stopId: nearbyStop.stop.id } }
-                    : '/stop-live'
-                )
-              }
-              accessibilityRole="button"
-              accessibilityLabel="Durakta Ne Var?"
-            >
-              <MapPin size={19} color={colors.text} />
-              <Text style={styles.dockText} numberOfLines={1}>
-                Durağım
               </Text>
             </Pressable>
             <Pressable
