@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline } from 'react-native-maps';
 import {
   Search,
   X,
@@ -27,12 +27,11 @@ import { getNearestBus } from '../services/kentkart';
 import { reverseGeocodeCoord } from '../services/api';
 import { getLineColor } from '../lib/lineColors';
 import { INITIAL_REGION, mapProvider, mapCustomStyle, mapType } from '../lib/mapStyle';
-import { buildHeadingCone, coneRadiusForDelta } from '../lib/locationCone';
-import useCompassHeading from '../hooks/useCompassHeading';
 import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
 import RecentSheet from '../components/RecentSheet';
+import HeadingCone from '../components/HeadingCone';
 import { OfflineBanner } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { colors, radius } from '../theme';
@@ -80,23 +79,11 @@ export default function HomeScreen() {
   const [nearbyEta, setNearbyEta] = useState([]);
   const [mapReady, setMapReady] = useState(false);
   const [mapDelta, setMapDelta] = useState(INITIAL_REGION.latitudeDelta);
-  const compassHeading = useCompassHeading();
   const offline = useNetworkStatus();
 
   const mapRef = useRef(null);
 
   const activeRoute = routes?.[selectedIdx] || null;
-
-  const coneCoords = useMemo(() => {
-    if (!liveLocation) return [];
-    const heading = Number.isFinite(compassHeading) ? compassHeading : 0;
-    return buildHeadingCone(
-      liveLocation.lat,
-      liveLocation.lon,
-      heading,
-      coneRadiusForDelta(mapDelta)
-    );
-  }, [liveLocation, compassHeading, mapDelta]);
 
   // Yakın duraklar (haritada işaretlenir, ilki kartta gösterilir)
   const nearbyStops = useMemo(() => {
@@ -157,16 +144,27 @@ export default function HomeScreen() {
     );
   }, [activeRoute]);
 
+  const walkOriginLat =
+    fromLocation?.lat && fromLocation?.lon ? fromLocation.lat : liveLocation?.lat;
+  const walkOriginLon =
+    fromLocation?.lat && fromLocation?.lon ? fromLocation.lon : liveLocation?.lon;
+
   const walkStartLeg = useMemo(() => {
     const start = activeRoute?.startStop;
-    const origin = fromLocation?.lat && fromLocation?.lon ? fromLocation : liveLocation;
-    if (!start?.lat || !start?.lon || !origin?.lat || !origin?.lon) return [];
-    if (distanceMeters(origin.lat, origin.lon, start.lat, start.lon) < 15) return [];
+    if (
+      !start?.lat ||
+      !start?.lon ||
+      !Number.isFinite(walkOriginLat) ||
+      !Number.isFinite(walkOriginLon)
+    ) {
+      return [];
+    }
+    if (distanceMeters(walkOriginLat, walkOriginLon, start.lat, start.lon) < 15) return [];
     return [
-      { latitude: origin.lat, longitude: origin.lon },
+      { latitude: walkOriginLat, longitude: walkOriginLon },
       { latitude: start.lat, longitude: start.lon }
     ];
-  }, [activeRoute, fromLocation, liveLocation]);
+  }, [activeRoute, walkOriginLat, walkOriginLon]);
 
   const walkEndLeg = useMemo(() => {
     const end = activeRoute?.endStop;
@@ -179,6 +177,7 @@ export default function HomeScreen() {
   }, [activeRoute, toLocation]);
 
   const fitCoords = useMemo(() => {
+    if (!activeRoute) return [];
     const points = [...routeCoords];
     if (walkStartLeg[0]) points.push(walkStartLeg[0]);
     if (walkEndLeg[1]) points.push(walkEndLeg[1]);
@@ -257,14 +256,6 @@ export default function HomeScreen() {
         onPress={handleMapPress}
         onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
       >
-        {coneCoords.length > 2 && (
-          <Polygon
-            coordinates={coneCoords}
-            fillColor="rgba(96, 165, 250, 0.22)"
-            strokeColor="rgba(96, 165, 250, 0.2)"
-            strokeWidth={1}
-          />
-        )}
         {walkStartLeg.length === 2 && (
           <Polyline
             coordinates={walkStartLeg}
@@ -304,14 +295,21 @@ export default function HomeScreen() {
         )}
 
         {liveLocation && (
-          <Marker
-            coordinate={{ latitude: liveLocation.lat, longitude: liveLocation.lon }}
-            tracksViewChanges={false}
-          >
-            <View style={styles.userPuck}>
-              <View style={styles.userPuckInner} />
-            </View>
-          </Marker>
+          <>
+            <HeadingCone
+              latitude={liveLocation.lat}
+              longitude={liveLocation.lon}
+              mapDelta={mapDelta}
+            />
+            <Marker
+              coordinate={{ latitude: liveLocation.lat, longitude: liveLocation.lon }}
+              tracksViewChanges={false}
+            >
+              <View style={styles.userPuck}>
+                <View style={styles.userPuckInner} />
+              </View>
+            </Marker>
+          </>
         )}
 
         {fromLocation?.lat &&

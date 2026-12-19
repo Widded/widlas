@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polygon, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { ChevronLeft, Navigation, MapPin } from 'lucide-react-native';
 
+import HeadingCone from '../components/HeadingCone';
 import { getLineColor } from '../lib/lineColors';
-import { buildHeadingCone, coneRadiusForDelta } from '../lib/locationCone';
 import { bearingDegrees, distanceMeters, relativeArrowDegrees, walkingMinutes } from '../lib/walkGuidance';
 import { fetchWalkingPath } from '../services/api';
 import useCompassHeading from '../hooks/useCompassHeading';
@@ -41,6 +41,7 @@ export default function WalkScreen() {
   const compassHeading = useCompassHeading();
   const mapRef = useRef(null);
   const fittedRef = useRef(false);
+  const autoFitDoneRef = useRef(false);
   const routeOriginRef = useRef(null);
   const requestIdRef = useRef(0);
 
@@ -111,9 +112,14 @@ export default function WalkScreen() {
     };
   }, [validStop, ensureLocationPermission]);
 
+  // Harita yalnızca ilk yürüyüş rotası gelince bir kez sığdırılır; sonraki konum
+  // güncellemeleri kullanıcı haritayı kaydırmışsa onu geri çekmez.
   useEffect(() => {
-    if (position) fitBoth(position);
-  }, [position, fitBoth]);
+    if (autoFitDoneRef.current || !position || walkPathCoords.length < 2) return;
+    autoFitDoneRef.current = true;
+    fittedRef.current = false;
+    fitBoth(position);
+  }, [position, walkPathCoords, fitBoth]);
 
   // Yürüyüş rotası: sokakları takip eden Mapbox yaya güzergâhı (35 m'de bir güncellenir).
   useEffect(() => {
@@ -138,16 +144,11 @@ export default function WalkScreen() {
   const arrived = distance != null && distance < 25;
 
   // Konum noktasından cihazın baktığı yöne doğru yön konisi (harita yakınlığına göre ölçekli).
-  const coneCoords = useMemo(() => {
-    if (!position) return [];
-    const direction = Number.isFinite(heading) ? heading : Number.isFinite(bearing) ? bearing : 0;
-    return buildHeadingCone(
-      position.lat,
-      position.lon,
-      direction,
-      coneRadiusForDelta(mapDelta)
-    );
-  }, [position, heading, bearing, mapDelta]);
+  const coneHeading = Number.isFinite(heading)
+    ? heading
+    : Number.isFinite(bearing)
+      ? bearing
+      : 0;
 
   return (
     <View style={styles.root}>
@@ -172,14 +173,12 @@ export default function WalkScreen() {
         >
           {position && (
             <>
-              {coneCoords.length > 2 && (
-                <Polygon
-                  coordinates={coneCoords}
-                  fillColor="rgba(96, 165, 250, 0.22)"
-                  strokeColor="rgba(96, 165, 250, 0.2)"
-                  strokeWidth={1}
-                />
-              )}
+              <HeadingCone
+                latitude={position.lat}
+                longitude={position.lon}
+                mapDelta={mapDelta}
+                heading={coneHeading}
+              />
               {walkPathCoords.length > 1 && (
                 <>
                   <Polyline
@@ -273,6 +272,7 @@ export default function WalkScreen() {
                 style={styles.recenterBtn}
                 onPress={() => {
                   fittedRef.current = false;
+                  autoFitDoneRef.current = true;
                   fitBoth(position);
                 }}
               >
