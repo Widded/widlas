@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.82 },
   wrap: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    height: '86%',
+    maxHeight: '60%',
     backgroundColor: BG,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  scroll: { flex: 1 },
+  scroll: { flexShrink: 1 },
   scrollContent: { paddingBottom: 8 },
   list: {},
   row: {
