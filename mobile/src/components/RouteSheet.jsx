@@ -666,16 +666,16 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    maxHeight: '65%',
+    maxHeight: '50%',
     backgroundColor: BG,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     paddingTop: 8,
     paddingHorizontal: 16
   },
-  grabberBox: { alignItems: 'center', paddingBottom: 10 },
+  grabberBox: { alignItems: 'center', paddingBottom: 8 },
   grabber: { width: 38, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.16)' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
   title: { color: TEXT, fontSize: 24, fontWeight: '800', letterSpacing: -0.4 },
   count: { color: MUTED, fontSize: 12.5, fontWeight: '600', marginTop: 8 },
   headerIcon: {
@@ -686,7 +686,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.055)'
   },
-  filters: { flexDirection: 'row', gap: 7, marginBottom: 12 },
+  filters: { flexDirection: 'row', gap: 7, marginBottom: 10 },
   filterChip: {
     height: 36,
     paddingHorizontal: 16,
@@ -704,7 +704,7 @@ const styles = StyleSheet.create({
   cardSelected: {
     backgroundColor: CARD,
     borderRadius: 20,
-    padding: 14,
+    padding: 12,
     marginBottom: 2
   },
   selectedTop: {
@@ -714,7 +714,7 @@ const styles = StyleSheet.create({
     gap: 8
   },
   selectedHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  selectedDuration: { color: TEXT, fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  selectedDuration: { color: TEXT, fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
   fastestPill: {
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -726,12 +726,12 @@ const styles = StyleSheet.create({
   timeRange: { color: SUB, fontSize: 12.5, fontWeight: '600' },
   price: { color: SUB, fontSize: 12.5, fontWeight: '600' },
   legBox: {
-    marginTop: 12,
+    marginTop: 10,
     borderRadius: 14,
     backgroundColor: INNER,
     paddingHorizontal: 12
   },
-  legRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  legRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   legRowDivider: { borderTopWidth: 1, borderTopColor: DIVIDER },
   badgeBig: {
     minWidth: 40,
@@ -747,22 +747,22 @@ const styles = StyleSheet.create({
   legTitle: { color: TEXT, fontSize: 14.5, fontWeight: '700', lineHeight: 18 },
   legSub: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 2 },
   legMin: { color: SUB, fontSize: 13, fontWeight: '600' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
   goBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    height: 46,
+    height: 44,
     borderRadius: 999,
     backgroundColor: MINT
   },
   goBtnText: { color: MINT_INK, fontSize: 14, fontWeight: '800' },
   stepsCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: INNER,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)',
@@ -775,7 +775,7 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '800',
     letterSpacing: 0.8,
-    marginTop: 16,
+    marginTop: 12,
     marginBottom: 8,
     marginLeft: 2
   },

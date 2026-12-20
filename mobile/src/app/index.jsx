@@ -293,7 +293,7 @@ export default function HomeScreen() {
       edgePadding: {
         top: insets.top + 120,
         right: 36,
-        bottom: Math.round(winHeight * 0.65),
+        bottom: Math.round(winHeight * 0.5),
         left: 36
       },
       animated: true
