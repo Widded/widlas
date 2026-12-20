@@ -62,7 +62,7 @@ export default function SearchSheet({
   onPickOnMap,
   canClose = true
 }) {
-  const { liveLocation, savedPlaces, fromLocation } = useApp();
+  const { liveLocation, savedPlaces, fromLocation, toLocation } = useApp();
   const insets = useSafeAreaInsets();
 
   const [target, setTarget] = useState(initialTarget);
@@ -126,6 +126,15 @@ export default function SearchSheet({
 
   const pick = (place) => {
     onSelect?.(place, target);
+    // Kalkış seçildi ve henüz varış yoksa paneli kapatma; doğrudan varış aramasına geç.
+    if (target === 'from' && !toLocation?.lat) {
+      setTarget('to');
+      setQuery('');
+      setResults([]);
+      setShowSaved(false);
+      setTimeout(() => inputRef.current?.focus(), 80);
+      return;
+    }
     close();
   };
 
@@ -334,8 +343,15 @@ export default function SearchSheet({
                     <Pressable
                       style={({ pressed }) => [styles.quickPill, pressed && styles.pressed]}
                       onPress={() => {
-                        close();
                         onUseMyLocation(target);
+                        if (target === 'from' && !toLocation?.lat) {
+                          setTarget('to');
+                          setQuery('');
+                          setShowSaved(false);
+                          setTimeout(() => inputRef.current?.focus(), 80);
+                        } else {
+                          close();
+                        }
                       }}
                       accessibilityRole="button"
                       accessibilityLabel="Konumumu kullan"

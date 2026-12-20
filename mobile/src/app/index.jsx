@@ -331,8 +331,15 @@ export default function HomeScreen() {
     setPickTarget(null);
     const name = await reverseGeocodeCoord(latitude, longitude).catch(() => 'Haritada seçilen konum');
     const place = { name: name || 'Haritada seçilen konum', lat: latitude, lon: longitude };
-    if (target === 'from') await selectOrigin(place);
-    else await selectDestination(place);
+    if (target === 'from') {
+      await selectOrigin(place);
+      if (!toLocation?.lat) {
+        setSearchTarget('to');
+        setSearchOpen(true);
+      }
+    } else {
+      await selectDestination(place);
+    }
   };
 
   const stopForCard = nearbyStop?.stop;
