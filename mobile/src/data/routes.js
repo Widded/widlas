@@ -42,71 +42,73 @@ export const calculateSmartRoute = async (fromLat, fromLon, toLat, toLon) => {
   // - Referans: uç duraklar izi 500m+, orta duraklar 600m+ ıssızsa patika bozuk
   //   sayılır: o yüzden durak koordinatları üzerinden çizilir.
   const geometryForStops = (dir, iFrom, iTo) => {
-    const seq = dir.stopIds
+    const seqStops = dir.stopIds
       .slice(Math.min(iFrom, iTo), Math.max(iFrom, iTo) + 1)
       .map(id => platformStops[id])
-      .filter(s => s?.lat && s?.lon)
-      .map(s => [s.lat, s.lon]);
-    const path = dir.path;
-    // getDistance km döndürür (mesafeler aşağıda km cinsinden)
-    if (!path || path.length < 2 || seq.length < 2) return seq;
+      .filter(s => s?.lat && s?.lon);
+    const seq = seqStops.map(s => [s.lat, s.lon]);
+    if (!dir.path || dir.path.length < 2 || seq.length < 2) return seq;
 
-    const cum = [0];
-    for (let i = 1; i < path.length; i++) {
-      cum[i] = cum[i - 1] + getDistance(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
-    }
+    // İz yönü tüm hattın ilk/son durağına göre belirlenir; dilim uçlarına göre değil.
+    const firstDirStop = platformStops[dir.stopIds[0]];
+    const lastDirStop = platformStops[dir.stopIds[dir.stopIds.length - 1]];
+    const forwardPath = !firstDirStop?.lat || !lastDirStop?.lat
+      ? true
+      : getDistance(firstDirStop.lat, firstDirStop.lon, dir.path[0][0], dir.path[0][1]) <=
+        getDistance(lastDirStop.lat, lastDirStop.lon, dir.path[0][0], dir.path[0][1]);
+    const path = forwardPath ? dir.path : [...dir.path].reverse();
 
-    const projectIdx = (coord) => {
-      const ids = [];
-      for (let i = 0; i < path.length; i++) {
-        if (getDistance(coord[0], coord[1], path[i][0], path[i][1]) < 0.15) ids.push(i);
-      }
-      if (ids.length) return ids;
-      let min = Infinity, mi = 0;
+    const candCache = new Map();
+    const candidatesFor = (coord) => {
+      const key = `${coord[0]},${coord[1]}`;
+      if (candCache.has(key)) return candCache.get(key);
+      const list = [];
+      let nearest = { i: 0, d: Infinity };
       for (let i = 0; i < path.length; i++) {
         const d = getDistance(coord[0], coord[1], path[i][0], path[i][1]);
-        if (d < min) { min = d; mi = i; }
+        if (d < nearest.d) nearest = { i, d };
+        if (d < 0.15) list.push({ i, d });
       }
-      return [mi];
+      if (!list.length) list.push(nearest);
+      list.sort((a, b) => a.d - b.d || a.i - b.i);
+      candCache.set(key, list);
+      return list;
     };
 
-    // İz yönü durak sırasıyla uyumlu mu? (bazı yönler izi tersiyle gelir)
-    const forwardPath = getDistance(seq[0][0], seq[0][1], path[0][0], path[0][1]) <=
-      getDistance(seq[seq.length - 1][0], seq[seq.length - 1][1], path[0][0], path[0][1]);
-    const oriented = forwardPath ? seq : [...seq].reverse();
-
-    const firstIdxs = projectIdx(oriented[0]);
-    const lastIdxs = projectIdx(oriented[oriented.length - 1]);
-    // Uç projeksiyonları birden fazla yerde olabilir (halka hatlar, durak önü dolanma).
-    // Doğru dilim: ara durakların da sırasıyla İZ üzerinde geçtiği EN GENİŞ aralık.
+    // Uç durakların iz üzerindeki en yakın geçişlerini seç; ara duraklar sırayla
+    // eşleşmiyorsa veya dilim çok kısaysa durak koordinatlarına düş.
+    const startC = candidatesFor(seq[0]);
+    const endC = candidatesFor(seq[seq.length - 1]);
+    const mids = seq.slice(1, -1);
     let best = null;
-    for (const a0 of firstIdxs) {
-      for (const b0 of lastIdxs) {
-        if (b0 <= a0) continue;
-        if (!best || (b0 - a0) > (best.i2 - best.i1)) best = { i1: a0, i2: b0 };
+    const maxStart = Math.min(startC.length, 12);
+    const maxEnd = Math.min(endC.length, 12);
+    for (let si = 0; si < maxStart; si++) {
+      const a = startC[si];
+      for (let ei = 0; ei < maxEnd; ei++) {
+        const b = endC[ei];
+        if (b.i <= a.i) continue;
+        let idx = a.i;
+        let hits = 0;
+        for (const mid of mids) {
+          let found = -1;
+          for (let j = idx; j <= b.i; j++) {
+            if (getDistance(mid[0], mid[1], path[j][0], path[j][1]) < 0.3) {
+              found = j;
+              break;
+            }
+          }
+          if (found >= 0) { hits += 1; idx = found; }
+        }
+        if (mids.length && hits / mids.length < 0.7) continue;
+        const span = getDistance(path[a.i][0], path[a.i][1], path[b.i][0], path[b.i][1]);
+        const score = a.d + b.d + 0.0001 * span;
+        if (!best || score < best.score) best = { i1: a.i, i2: b.i, score };
+        break;
       }
     }
-    if (!best || (best.i2 - best.i1) < Math.max(4, Math.floor(path.length / 40))) {
-      // İzin uçlarında değilse (bozuk/eksik iz), durak koordinatları kullanılır.
-      return seq;
-    }
-
-    let seg = path.slice(best.i1, best.i2 + 1);
-    if (!forwardPath) seg = seg.slice().reverse();
-
-    // ara durakların sıra ile iz üzerinde geçip geçmediği (uzaklık < 300m)
-    let idx = best.i1;
-    let hits = 0;
-    const mids = oriented.slice(1, -1);
-    mids.forEach(sc => {
-      let found = -1;
-      for (let j = idx; j <= best.i2; j++) {
-        if (getDistance(sc[0], sc[1], path[j][0], path[j][1]) < 0.3) { found = j; break; }
-      }
-      if (found >= 0) { hits += 1; idx = found; }
-    });
-    if (!mids.length || hits / mids.length < 0.7) return seq;
-    return seg;
+    if (!best || (best.i2 - best.i1) < Math.max(4, Math.floor(path.length / 40))) return seq;
+    return path.slice(best.i1, best.i2 + 1);
   };
 
   // Rota çizgisinin uçlarını gerçek biniş/iniş/aktarma durağına oturt.
