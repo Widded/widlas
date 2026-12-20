@@ -338,7 +338,13 @@ export default function SearchSheet({
 
             {!hasQuery ? (
               <>
-                <View style={styles.quickRow}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.quickRow}
+                  style={styles.quickScroll}
+                >
                   {onUseMyLocation && (
                     <Pressable
                       style={({ pressed }) => [styles.quickPill, pressed && styles.pressed]}
@@ -356,13 +362,8 @@ export default function SearchSheet({
                       accessibilityRole="button"
                       accessibilityLabel="Konumumu kullan"
                     >
-                      <Crosshair size={14} color={MINT} />
-                      <Text
-                        style={styles.quickPillText}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.8}
-                      >
+                      <Crosshair size={15} color={MINT} />
+                      <Text style={styles.quickPillText} numberOfLines={1}>
                         Konumum
                       </Text>
                     </Pressable>
@@ -377,13 +378,8 @@ export default function SearchSheet({
                       accessibilityRole="button"
                       accessibilityLabel="Haritadan seç"
                     >
-                      <MapPin size={14} color={MINT} />
-                      <Text
-                        style={styles.quickPillText}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.8}
-                      >
+                      <MapPin size={15} color={MINT} />
+                      <Text style={styles.quickPillText} numberOfLines={1}>
                         Haritadan Seç
                       </Text>
                     </Pressable>
@@ -398,17 +394,12 @@ export default function SearchSheet({
                     accessibilityRole="button"
                     accessibilityLabel="Kaydedilen yerleri göster"
                   >
-                    <Bookmark size={14} color={MINT} />
-                    <Text
-                      style={styles.quickPillText}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.8}
-                    >
+                    <Bookmark size={15} color={MINT} />
+                    <Text style={styles.quickPillText} numberOfLines={1}>
                       Kaydedilenler
                     </Text>
                   </Pressable>
-                </View>
+                </ScrollView>
 
                 {showSaved ? (
                   <Section title="KAYDEDİLENLER">
@@ -576,22 +567,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.07)'
   },
-  quickRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  quickScroll: { marginBottom: 14 },
+  quickRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 4 },
   quickPill: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
+    gap: 6,
     height: 36,
-    paddingHorizontal: 6,
+    paddingHorizontal: 12,
     borderRadius: 999,
     backgroundColor: CARD,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)'
   },
   quickPillActive: { borderColor: 'rgba(94,234,212,0.45)' },
-  quickPillText: { color: TEXT, fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
+  quickPillText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
   scroll: { flexShrink: 1 },
   scrollContent: { paddingBottom: 8 },
   skeletonWrap: { marginBottom: 12, gap: 8 },
