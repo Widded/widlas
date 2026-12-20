@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline } from 'react-native-maps';
@@ -11,14 +11,21 @@ import {
   CornerUpRight,
   Flag,
   LocateFixed,
-  Volume2
+  Navigation
 } from 'lucide-react-native';
 
+import HeadingCone from '../components/HeadingCone';
 import { getLineColor, getLineInk } from '../lib/lineColors';
-import { distanceMeters, walkingMinutes } from '../lib/walkGuidance';
+import {
+  bearingDegrees,
+  distanceMeters,
+  relativeArrowDegrees,
+  walkingMinutes
+} from '../lib/walkGuidance';
 import { addMinutes, fmtClock } from '../lib/routeDisplay';
 import { fetchWalkingRoute } from '../services/api';
 import { getNearestBus } from '../services/kentkart';
+import useCompassHeading from '../hooks/useCompassHeading';
 import { useApp } from '../state/AppContext';
 import { mapProvider, mapCustomStyle, mapType } from '../lib/mapStyle';
 
@@ -52,10 +59,12 @@ export default function WalkScreen() {
   );
   const [error, setError] = useState('');
   const [mapReady, setMapReady] = useState(false);
+  const [mapDelta, setMapDelta] = useState(0.015);
   const [walkPath, setWalkPath] = useState([]);
   const [walkSteps, setWalkSteps] = useState([]);
   const [departIn, setDepartIn] = useState(null);
   const [clock, setClock] = useState(() => new Date());
+  const compassHeading = useCompassHeading();
   const mapRef = useRef(null);
   const fittedRef = useRef(false);
   const autoFitDoneRef = useRef(false);
@@ -201,6 +210,14 @@ export default function WalkScreen() {
   const arrived = distance != null && distance < 25;
   const walkMins = distance != null ? walkingMinutes(distance) : null;
   const arrivalTime = walkMins != null ? fmtClock(addMinutes(clock, walkMins)) : null;
+  const bearing = position ? bearingDegrees(position, stop) : null;
+  const heading = compassHeading ?? position?.heading ?? NaN;
+  const arrow = position ? relativeArrowDegrees(bearing, heading) : 0;
+  const coneHeading = Number.isFinite(heading)
+    ? heading
+    : Number.isFinite(bearing)
+      ? bearing
+      : 0;
   const lineInk = getLineInk(lineColor);
   const stopLabel = walkMode || /Durağı$/i.test(stop.name) ? stop.name : `${stop.name} Durağı`;
   const walkSubtitle = walkMode
@@ -324,10 +341,6 @@ export default function WalkScreen() {
           : ArrowUp;
 
   const endGuidance = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const announceInstruction = () =>
-    AccessibilityInfo.announceForAccessibility?.(
-      `${instruction.distanceText ? `${instruction.distanceText}, ` : ''}${instruction.text}`
-    );
 
   return (
     <View style={styles.root}>
@@ -349,6 +362,7 @@ export default function WalkScreen() {
           showsMyLocationButton={false}
           toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
+          onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
           {walkPathCoords.length > 1 && (
             <Polyline
@@ -361,15 +375,23 @@ export default function WalkScreen() {
             />
           )}
           {position && (
-            <Marker
-              coordinate={{ latitude: position.lat, longitude: position.lon }}
-              anchor={{ x: 0.5, y: 0.5 }}
-              tracksViewChanges={false}
-            >
-              <View style={styles.userDot}>
-                <View style={styles.userDotInner} />
-              </View>
-            </Marker>
+            <>
+              <HeadingCone
+                latitude={position.lat}
+                longitude={position.lon}
+                mapDelta={mapDelta}
+                heading={coneHeading}
+              />
+              <Marker
+                coordinate={{ latitude: position.lat, longitude: position.lon }}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
+              >
+                <View style={styles.userDot}>
+                  <View style={styles.userDotInner} />
+                </View>
+              </Marker>
+            </>
           )}
           <Marker
             coordinate={{ latitude: stop.lat, longitude: stop.lon }}
@@ -488,14 +510,13 @@ export default function WalkScreen() {
                 : walkSubtitle}
             </Text>
             <View style={styles.actions}>
-              <Pressable
-                style={({ pressed }) => [styles.voiceBtn, pressed && styles.pressed]}
-                onPress={announceInstruction}
-                accessibilityRole="button"
-                accessibilityLabel="Yönlendirmeyi sesli oku"
-              >
-                <Volume2 size={18} color={TEXT} />
-              </Pressable>
+              <View style={styles.arrowCircle} accessibilityLabel="Durağın yönü">
+                <Navigation
+                  size={18}
+                  color={MINT}
+                  style={{ transform: [{ rotate: `${arrow}deg` }] }}
+                />
+              </View>
               <Pressable
                 style={({ pressed }) => [styles.endBtn, pressed && styles.pressed]}
                 onPress={endGuidance}
@@ -593,7 +614,7 @@ const styles = StyleSheet.create({
   departText: { color: MINT, fontSize: 11, fontWeight: '700' },
   walkSub: { color: SUB, fontSize: 13, fontWeight: '500', marginTop: 4 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
-  voiceBtn: {
+  arrowCircle: {
     width: 44,
     height: 44,
     borderRadius: 22,
