@@ -356,8 +356,13 @@ export default function SearchSheet({
                       accessibilityRole="button"
                       accessibilityLabel="Konumumu kullan"
                     >
-                      <Crosshair size={15} color={MINT} />
-                      <Text style={styles.quickPillText} numberOfLines={1}>
+                      <Crosshair size={14} color={MINT} />
+                      <Text
+                        style={styles.quickPillText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.8}
+                      >
                         Konumum
                       </Text>
                     </Pressable>
@@ -372,8 +377,13 @@ export default function SearchSheet({
                       accessibilityRole="button"
                       accessibilityLabel="Haritadan seç"
                     >
-                      <MapPin size={15} color={MINT} />
-                      <Text style={styles.quickPillText} numberOfLines={1}>
+                      <MapPin size={14} color={MINT} />
+                      <Text
+                        style={styles.quickPillText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.8}
+                      >
                         Haritadan Seç
                       </Text>
                     </Pressable>
@@ -388,8 +398,13 @@ export default function SearchSheet({
                     accessibilityRole="button"
                     accessibilityLabel="Kaydedilen yerleri göster"
                   >
-                    <Bookmark size={15} color={MINT} />
-                    <Text style={styles.quickPillText} numberOfLines={1}>
+                    <Bookmark size={14} color={MINT} />
+                    <Text
+                      style={styles.quickPillText}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                    >
                       Kaydedilenler
                     </Text>
                   </Pressable>
@@ -561,20 +576,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.07)'
   },
-  quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  quickRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
   quickPill: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 5,
     height: 36,
-    paddingHorizontal: 12,
+    paddingHorizontal: 6,
     borderRadius: 999,
     backgroundColor: CARD,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)'
   },
   quickPillActive: { borderColor: 'rgba(94,234,212,0.45)' },
-  quickPillText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
+  quickPillText: { color: TEXT, fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
   scroll: { flexShrink: 1 },
   scrollContent: { paddingBottom: 8 },
   skeletonWrap: { marginBottom: 12, gap: 8 },
