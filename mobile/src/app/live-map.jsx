@@ -816,7 +816,7 @@ export default function LiveMapScreen() {
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
-                <View style={[styles.busMarker, { backgroundColor: color }]}>
+                <View collapsable={false} style={[styles.busMarker, { backgroundColor: color }]}>
                   <Bus size={13} color={inkColor} />
                 </View>
               </Marker>
@@ -834,7 +834,7 @@ export default function LiveMapScreen() {
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
-                <View style={styles.userPuck}>
+                <View collapsable={false} style={styles.userPuck}>
                   <View style={styles.userPuckInner} />
                 </View>
               </Marker>

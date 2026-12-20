@@ -410,7 +410,7 @@ export default function HomeScreen() {
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
             >
-              <View style={[styles.mapLinePill, { backgroundColor: leg.color }]}>
+              <View collapsable={false} style={[styles.mapLinePill, { backgroundColor: leg.color }]}>
                 <Text style={[styles.mapLinePillText, { color: getLineInk(leg.color) }]}>
                   {leg.code}
                 </Text>
@@ -426,7 +426,7 @@ export default function HomeScreen() {
             anchor={{ x: 0.5, y: 0.5 }}
             tracksViewChanges={false}
           >
-            <View style={styles.mapStopPill}>
+            <View collapsable={false} style={styles.mapStopPill}>
               <View style={[styles.mapStopPillDot, { backgroundColor: pill.color }]} />
               <Text style={styles.mapStopPillText} numberOfLines={1}>
                 {pill.name}
@@ -441,7 +441,7 @@ export default function HomeScreen() {
             anchor={{ x: 0.5, y: 0.5 }}
             tracksViewChanges={false}
           >
-            <View style={styles.originDot}>
+            <View collapsable={false} style={styles.originDot}>
               <View style={styles.originDotInner} />
             </View>
           </Marker>
@@ -453,7 +453,7 @@ export default function HomeScreen() {
             anchor={{ x: 0.5, y: 0.5 }}
             tracksViewChanges={false}
           >
-            <View style={styles.destDot}>
+            <View collapsable={false} style={styles.destDot}>
               <View style={styles.destDotInner} />
             </View>
           </Marker>
@@ -471,7 +471,7 @@ export default function HomeScreen() {
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
             >
-              <View style={styles.userHalo}>
+              <View collapsable={false} style={styles.userHalo}>
                 <View style={styles.userRing}>
                   <View style={styles.userDotCore} />
                 </View>
@@ -493,7 +493,7 @@ export default function HomeScreen() {
               coordinate={{ latitude: fromLocation.lat, longitude: fromLocation.lon }}
               tracksViewChanges={false}
             >
-              <View style={[styles.pin, { borderColor: colors.text }]} />
+              <View collapsable={false} style={[styles.pin, { borderColor: colors.text }]} />
             </Marker>
           )}
 
@@ -504,7 +504,7 @@ export default function HomeScreen() {
             tracksViewChanges={false}
             anchor={{ x: 0.5, y: 0.5 }}
           >
-            <View style={styles.destPin}>
+            <View collapsable={false} style={styles.destPin}>
               <View style={styles.destPinInner} />
             </View>
           </Marker>
@@ -521,7 +521,7 @@ export default function HomeScreen() {
                 router.push({ pathname: '/live', params: { stopId: stop.id } })
               }
             >
-              <View style={[styles.stopDot, idx === 0 && styles.stopDotNearest]} />
+              <View collapsable={false} style={[styles.stopDot, idx === 0 && styles.stopDotNearest]} />
             </Marker>
           ))}
       </MapView>
@@ -904,9 +904,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   mapLinePill: {
-    minWidth: 38,
+    width: 52,
     height: 26,
-    paddingHorizontal: 9,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
@@ -915,6 +914,7 @@ const styles = StyleSheet.create({
   },
   mapLinePillText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.1 },
   mapStopPill: {
+    width: 140,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -927,7 +927,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)'
   },
   mapStopPillDot: { width: 7, height: 7, borderRadius: 4 },
-  mapStopPillText: { color: ROUTE_TEXT, fontSize: 11, fontWeight: '700' },
+  mapStopPillText: { flexShrink: 1, color: ROUTE_TEXT, fontSize: 11, fontWeight: '700' },
   pickBanner: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -387,7 +387,7 @@ export default function WalkScreen() {
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
-                <View style={styles.userDot}>
+                <View collapsable={false} style={styles.userDot}>
                   <View style={styles.userDotInner} />
                 </View>
               </Marker>
@@ -398,7 +398,7 @@ export default function WalkScreen() {
             anchor={{ x: 0.5, y: 0.78 }}
             tracksViewChanges={false}
           >
-            <View style={styles.stopMarkerWrap}>
+            <View collapsable={false} style={styles.stopMarkerWrap}>
               <View style={styles.stopLabel}>
                 <Text style={styles.stopLabelText} numberOfLines={1}>
                   {stopLabel}
@@ -656,6 +656,8 @@ const styles = StyleSheet.create({
   userDotInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#0B100F' },
   stopMarkerWrap: { alignItems: 'center' },
   stopLabel: {
+    width: 170,
+    alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,

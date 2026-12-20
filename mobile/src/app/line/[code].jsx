@@ -555,7 +555,10 @@ export default function LineDetailScreen() {
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
             >
-              <View style={{ transform: [{ rotate: `${arrow.bearing}deg` }] }}>
+              <View
+                collapsable={false}
+                style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: `${arrow.bearing}deg` }] }}
+              >
                 <Svg width={16} height={16} viewBox="0 0 24 24">
                   <Path
                     d="M12 3l7 10h-4v8h-6v-8H5z"
@@ -575,7 +578,7 @@ export default function LineDetailScreen() {
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
             >
-              <View style={[styles.mapLineLabel, { borderColor: color }]}>
+              <View collapsable={false} style={[styles.mapLineLabel, { borderColor: color }]}>
                 <Text style={styles.mapLineLabelText}>{line.code}</Text>
               </View>
             </Marker>
@@ -590,7 +593,7 @@ export default function LineDetailScreen() {
                   anchor={{ x: 0.5, y: 0.2 }}
                   tracksViewChanges={false}
                 >
-                  <View style={styles.mapStopPin}>
+                  <View collapsable={false} style={styles.mapStopPin}>
                     <View style={[styles.mapStopBadge, { borderColor: color }]}>
                       {idx === 0 ? (
                         <Bus size={14} color="#FFFFFF" />
@@ -631,7 +634,7 @@ export default function LineDetailScreen() {
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
-                <View style={[styles.mapStopBadgeSmall, { borderColor: color }]}>
+                <View collapsable={false} style={[styles.mapStopBadgeSmall, { borderColor: color }]}>
                   <View style={{ transform: [{ rotate: `${bearing}deg` }] }}>
                     <ArrowUp size={11} color="#FFFFFF" strokeWidth={3} />
                   </View>
@@ -646,7 +649,7 @@ export default function LineDetailScreen() {
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
             >
-              <View style={[styles.busMarker, { backgroundColor: color, borderColor: BG }]}>
+              <View collapsable={false} style={[styles.busMarker, { backgroundColor: color, borderColor: BG }]}>
                 <Bus size={11} color={ink} />
               </View>
             </Marker>
@@ -663,7 +666,7 @@ export default function LineDetailScreen() {
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
-                <View style={styles.userPuck}>
+                <View collapsable={false} style={styles.userPuck}>
                   <View style={styles.userPuckInner} />
                 </View>
               </Marker>
@@ -1028,9 +1031,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   mapLineLabel: {
-    minWidth: 36,
+    width: 52,
     height: 22,
-    paddingHorizontal: 8,
     borderRadius: 999,
     backgroundColor: 'rgba(15, 23, 42, 0.92)',
     borderWidth: 2,
@@ -1044,13 +1046,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2
   },
   mapStopLabelWrap: {
+    width: 150,
+    alignItems: 'center',
     marginTop: 4,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
     backgroundColor: 'rgba(7,13,11,0.86)'
   },
-  mapStopLabel: { color: TEXT, fontSize: 10, fontWeight: '700' },
+  mapStopLabel: { color: TEXT, fontSize: 10, fontWeight: '700', textAlign: 'center' },
   busMarker: {
     width: 24,
     height: 24,
