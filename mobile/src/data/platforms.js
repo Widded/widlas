@@ -106,6 +106,25 @@ export function buildPlatformData(baseLines, baseStops) {
     };
   });
 
+  // Kentkart iki yöne de aynı ID'yi veriyorsa aynı adlı yakın karşı platformu
+  // (ör. "X 1" / "X 2") bulup her yön için yolun sağında kalanı seç.
+  const groups = new Map();
+  Object.values(stops).forEach((stop) => {
+    const key = normalizeBaseName(stop.name);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(stop);
+  });
+  // Farklı adla kayıtlı karşı platform çiftleri (güney/kuzey yönü).
+  for (const [a, b] of [[normalizeBaseName('Delta Park'), normalizeBaseName('Sabancı')]]) {
+    const ga = groups.get(a);
+    const gb = groups.get(b);
+    if (ga && gb) {
+      const merged = [...ga, ...gb];
+      groups.set(a, merged);
+      groups.set(b, merged);
+    }
+  }
+
   Object.values(lines).forEach((line) => {
     const dirs = line.directions || [];
     if (dirs.length < 2) return;
@@ -119,52 +138,44 @@ export function buildPlatformData(baseLines, baseStops) {
       if (!sharedStop || !Number.isFinite(sharedStop.lat) || !Number.isFinite(sharedStop.lon)) continue;
 
       const baseName = normalizeBaseName(sharedStop.name);
-
-      // Aynı isimli, yakın (120 m) ve farklı ID'li karşı platformu bul.
-      let sibling = null;
-      Object.values(stops).forEach((candidate) => {
-        if (candidate.id === sharedId) return;
-        if (!Number.isFinite(candidate.lat) || !Number.isFinite(candidate.lon)) return;
-        if (normalizeBaseName(candidate.name) !== baseName) return;
-        const distance = distanceM(sharedStop, candidate);
-        if (distance > 120) return;
-        if (!sibling || distance < sibling.distance) sibling = { stop: candidate, distance };
+      const siblings = (groups.get(baseName) || []).filter((c) => {
+        if (c.id === sharedId) return false;
+        if (!Number.isFinite(c.lat) || !Number.isFinite(c.lon)) return false;
+        return distanceM(sharedStop, c) <= 120;
       });
+      if (!siblings.length) continue;
 
-      if (!sibling) continue;
+      for (const dir of dirs) {
+        const ids = dir.stopIds || [];
+        const curIdx = ids.indexOf(sharedId);
+        if (curIdx < 0) continue;
+        const curSide = pathSide(dir, sharedStop, stops);
+        const sides = [sharedStop, ...siblings].map((c) => ({ stop: c, side: pathSide(dir, c, stops) }));
+        const isEndpoint = curIdx === 0 || curIdx === ids.length - 1;
+        let chosen = sharedStop;
 
-      const sibId = sibling.stop.id;
-      const side0 = pathSide(dirs[0], sharedStop, stops);
-      const side0Sib = pathSide(dirs[0], sibling.stop, stops);
-      const side1 = pathSide(dirs[1], sharedStop, stops);
-      const side1Sib = pathSide(dirs[1], sibling.stop, stops);
+        const positive = sides
+          .filter((x) => x.side.score > 0 && x.side.offset <= 60)
+          .sort((a, b) => b.side.score - a.side.score);
 
-      let dir0Id = null;
-      let dir1Id = null;
+        if (isEndpoint) {
+          if (curSide.offset > 5) {
+            const bestSib = sides
+              .filter((x) => x.stop.id !== sharedId && x.side.score > 0)
+              .sort((a, b) => a.side.offset - b.side.offset)[0];
+            if (bestSib && bestSib.side.offset < curSide.offset * 0.5) chosen = bestSib.stop;
+          }
+        } else if (positive.length) {
+          chosen = positive[0].stop;
+        } else {
+          const closest = sides.slice().sort((a, b) => a.side.offset - b.side.offset)[0];
+          if (closest && closest.side.offset + 2 < curSide.offset) chosen = closest.stop;
+        }
 
-      if (side0.score > 0 && side0Sib.score <= 0) {
-        dir0Id = sharedId;
-        dir1Id = sibId;
-      } else if (side0Sib.score > 0 && side0.score <= 0) {
-        dir0Id = sibId;
-        dir1Id = sharedId;
-      } else if (side1.score > 0 && side1Sib.score <= 0) {
-        dir1Id = sharedId;
-        dir0Id = sibId;
-      } else if (side1Sib.score > 0 && side1.score <= 0) {
-        dir1Id = sibId;
-        dir0Id = sharedId;
-      } else if (side0.offset <= side0Sib.offset) {
-        // İki platform da aynı tarafta görünüyorsa yola daha yakın olanı seç.
-        dir0Id = sharedId;
-        dir1Id = sibId;
-      } else {
-        dir0Id = sibId;
-        dir1Id = sharedId;
+        if (chosen.id === sharedId) continue;
+        if (ids.includes(chosen.id)) continue;
+        replaceStopInDirection(dir, sharedId, chosen.id, line.code, stops);
       }
-
-      replaceStopInDirection(dirs[0], sharedId, dir0Id, line.code, stops);
-      replaceStopInDirection(dirs[1], sharedId, dir1Id, line.code, stops);
     }
   });
 
