@@ -1,19 +1,35 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import * as Location from 'expo-location';
-import { ChevronLeft, Navigation, MapPin } from 'lucide-react-native';
+import {
+  ArrowUp,
+  Bus,
+  CornerUpLeft,
+  CornerUpRight,
+  Flag,
+  LocateFixed,
+  Volume2
+} from 'lucide-react-native';
 
-import HeadingCone from '../components/HeadingCone';
-import { getLineColor } from '../lib/lineColors';
-import { bearingDegrees, distanceMeters, relativeArrowDegrees, walkingMinutes } from '../lib/walkGuidance';
-import { fetchWalkingPath } from '../services/api';
-import useCompassHeading from '../hooks/useCompassHeading';
+import { getLineColor, getLineInk } from '../lib/lineColors';
+import { distanceMeters, walkingMinutes } from '../lib/walkGuidance';
+import { addMinutes, fmtClock } from '../lib/routeDisplay';
+import { fetchWalkingRoute } from '../services/api';
+import { getNearestBus } from '../services/kentkart';
 import { useApp } from '../state/AppContext';
-import { mapProvider, mapCustomStyle } from '../lib/mapStyle';
-import { colors } from '../theme';
+import { mapProvider, mapCustomStyle, mapType } from '../lib/mapStyle';
+
+const BG = '#0F1413';
+const CARD = '#1B2120';
+const INNER = '#222726';
+const TEXT = '#E6ECE9';
+const SUB = '#BCC9C6';
+const MUTED = '#8C9D9D';
+const MINT = '#5EEAD4';
+const DEST = '#F43F5E';
 
 export default function WalkScreen() {
   const params = useLocalSearchParams();
@@ -36,9 +52,10 @@ export default function WalkScreen() {
   );
   const [error, setError] = useState('');
   const [mapReady, setMapReady] = useState(false);
-  const [mapDelta, setMapDelta] = useState(0.015);
   const [walkPath, setWalkPath] = useState([]);
-  const compassHeading = useCompassHeading();
+  const [walkSteps, setWalkSteps] = useState([]);
+  const [departIn, setDepartIn] = useState(null);
+  const [clock, setClock] = useState(() => new Date());
   const mapRef = useRef(null);
   const fittedRef = useRef(false);
   const autoFitDoneRef = useRef(false);
@@ -61,13 +78,18 @@ export default function WalkScreen() {
               { latitude: stop.lat, longitude: stop.lon }
             ],
         {
-          edgePadding: { top: 90, right: 50, bottom: 260, left: 50 },
+          edgePadding: {
+            top: insets.top + 150,
+            right: 50,
+            bottom: insets.bottom + 220,
+            left: 50
+          },
           animated: !fittedRef.current
         }
       );
       fittedRef.current = true;
     },
-    [mapReady, stop.lat, stop.lon, validStop, walkPathCoords]
+    [insets.bottom, insets.top, mapReady, stop.lat, stop.lon, validStop, walkPathCoords]
   );
 
   useEffect(() => {
@@ -121,34 +143,191 @@ export default function WalkScreen() {
     fitBoth(position);
   }, [position, walkPathCoords, fitBoth]);
 
-  // Yürüyüş rotası: sokakları takip eden Mapbox yaya güzergâhı (35 m'de bir güncellenir).
+  // Yürüyüş rotası: sokakları takip eden Mapbox yaya güzergâhı + manevra adımları (35 m'de bir güncellenir).
   useEffect(() => {
     if (!position || !validStop) return;
     const last = routeOriginRef.current;
     if (last && distanceMeters(position, last) < 35) return;
     routeOriginRef.current = { lat: position.lat, lon: position.lon };
     const id = ++requestIdRef.current;
-    fetchWalkingPath(position.lat, position.lon, stop.lat, stop.lon)
-      .then((points) => {
+    fetchWalkingRoute(position.lat, position.lon, stop.lat, stop.lon)
+      .then(({ points, steps }) => {
         if (id === requestIdRef.current && Array.isArray(points) && points.length > 1) {
           setWalkPath(points);
+          setWalkSteps(Array.isArray(steps) ? steps : []);
         }
       })
       .catch(() => {});
   }, [position, validStop, stop.lat, stop.lon]);
 
-  const distance = position ? distanceMeters(position, stop) : null;
-  const bearing = position ? bearingDegrees(position, stop) : null;
-  const heading = compassHeading ?? position?.heading ?? NaN;
-  const arrow = position ? relativeArrowDegrees(bearing, heading) : 0;
-  const arrived = distance != null && distance < 25;
+  useEffect(() => {
+    const timer = setInterval(() => setClock(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
-  // Konum noktasından cihazın baktığı yöne doğru yön konisi (harita yakınlığına göre ölçekli).
-  const coneHeading = Number.isFinite(heading)
-    ? heading
-    : Number.isFinite(bearing)
-      ? bearing
-      : 0;
+  // Hattın bu duraktaki canlı kalkış süresi (varsa "Kalkışa X dk" gösterilir).
+  useEffect(() => {
+    if (!validStop || walkMode || !lineCode) return undefined;
+    let cancelled = false;
+    const load = () => {
+      getNearestBus({
+        stopId: params.stopId ? String(params.stopId) : '',
+        lat: stop.lat,
+        lng: stop.lon
+      })
+        .then((json) => {
+          if (cancelled) return;
+          const times = (json?.busList || [])
+            .filter(
+              (bus) =>
+                String(bus.displayRouteCode || '') === lineCode &&
+                Number.isFinite(Number(bus.timeDiff)) &&
+                Number(bus.timeDiff) >= 0
+            )
+            .map((bus) => Number(bus.timeDiff));
+          setDepartIn(times.length ? Math.min(...times) : null);
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [validStop, walkMode, lineCode, stop.lat, stop.lon, params.stopId]);
+
+  const distance = position ? distanceMeters(position, stop) : null;
+  const arrived = distance != null && distance < 25;
+  const walkMins = distance != null ? walkingMinutes(distance) : null;
+  const arrivalTime = walkMins != null ? fmtClock(addMinutes(clock, walkMins)) : null;
+  const lineInk = getLineInk(lineColor);
+  const stopLabel = walkMode || /Durağı$/i.test(stop.name) ? stop.name : `${stop.name} Durağı`;
+  const walkSubtitle = walkMode
+    ? `${stop.name} hedefine yürüyüş`
+    : `${stopLabel}${/[aeıioöuü]$/i.test(stopLabel) ? 'na' : 'ne'} yürüyüş`;
+
+  const stopLat = stop.lat;
+  const stopLon = stop.lon;
+  const instruction = useMemo(() => {
+    const stopPoint = { lat: stopLat, lon: stopLon };
+    if (!position) return { text: 'Konum alınıyor…', distanceText: '', icon: 'straight' };
+    if (arrived) {
+      return {
+        text: walkMode ? 'Hedefe ulaştın' : 'Durağa ulaştın',
+        distanceText: '',
+        icon: 'arrive'
+      };
+    }
+    const remaining = distanceMeters(position, stopPoint);
+    if (walkPath.length < 2 || !walkSteps.length) {
+      return {
+        text: walkMode ? 'Hedefe doğru ilerle' : 'Durağa doğru ilerle',
+        distanceText: `${Math.round(remaining)} m kaldı`,
+        icon: 'straight'
+      };
+    }
+
+    const cum = [0];
+    for (let i = 1; i < walkPath.length; i += 1) {
+      cum.push(
+        cum[i - 1] +
+          distanceMeters(
+            { lat: walkPath[i - 1][0], lon: walkPath[i - 1][1] },
+            { lat: walkPath[i][0], lon: walkPath[i][1] }
+          )
+      );
+    }
+    const nearestIndex = (lat, lon) => {
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < walkPath.length; i += 1) {
+        const d = distanceMeters(
+          { lat, lon },
+          { lat: walkPath[i][0], lon: walkPath[i][1] }
+        );
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return { index: best, dist: bestD };
+    };
+    const cur = nearestIndex(position.lat, position.lon);
+    const maneuvers = [];
+    for (let i = 1; i < walkSteps.length; i += 1) {
+      const step = walkSteps[i];
+      const loc = step?.maneuver?.location;
+      if (!Array.isArray(loc) || loc.length < 2) continue;
+      const near = nearestIndex(loc[1], loc[0]);
+      if (near.dist > 45) continue;
+      maneuvers.push({ index: near.index, step });
+    }
+    const next = maneuvers.find((m) => m.index > cur.index + 1);
+    if (!next) {
+      const remPath = Math.max(0, cum[cum.length - 1] - cum[cur.index]);
+      const rem = remPath > 5 ? remPath : remaining;
+      return {
+        text: walkMode ? 'Hedefe doğru ilerle' : 'Durağa doğru ilerle',
+        distanceText: `${Math.round(rem)} m kaldı`,
+        icon: 'straight'
+      };
+    }
+
+    const step = next.step;
+    const type = step.maneuver?.type || '';
+    const modifier = step.maneuver?.modifier || '';
+    const name = String(step.name || '').trim();
+    let icon = 'straight';
+    if (modifier.includes('right')) icon = 'right';
+    else if (modifier.includes('left')) icon = 'left';
+
+    let text;
+    if (type === 'arrive') {
+      text = walkMode ? 'Hedefe vardın' : 'Durağa vardın';
+      icon = 'arrive';
+    } else if (
+      type === 'turn' ||
+      type === 'end of road' ||
+      type === 'fork' ||
+      modifier.includes('left') ||
+      modifier.includes('right')
+    ) {
+      text = name
+        ? `${name} yönüne dön`
+        : icon === 'right'
+          ? 'Sağa dön'
+          : icon === 'left'
+            ? 'Sola dön'
+            : 'Yönüne dön';
+    } else if (type === 'continue' || type === 'new name' || type === 'depart') {
+      text = name ? `${name} boyunca devam et` : 'Düz devam et';
+    } else {
+      text = name ? `${name} yönüne ilerle` : 'Yol boyunca ilerle';
+    }
+    const dist =
+      Math.max(0, cum[next.index] - cum[cur.index]) ||
+      distanceMeters(position, {
+        lat: step.maneuver.location[1],
+        lon: step.maneuver.location[0]
+      });
+    return { text, distanceText: dist >= 10 ? `${Math.round(dist)} m sonra` : 'Şimdi', icon };
+  }, [arrived, position, walkMode, walkPath, walkSteps, stopLat, stopLon]);
+
+  const InstructionIcon =
+    instruction.icon === 'right'
+      ? CornerUpRight
+      : instruction.icon === 'left'
+        ? CornerUpLeft
+        : instruction.icon === 'arrive'
+          ? Flag
+          : ArrowUp;
+
+  const endGuidance = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const announceInstruction = () =>
+    AccessibilityInfo.announceForAccessibility?.(
+      `${instruction.distanceText ? `${instruction.distanceText}, ` : ''}${instruction.text}`
+    );
 
   return (
     <View style={styles.root}>
@@ -164,126 +343,168 @@ export default function WalkScreen() {
           }}
           provider={mapProvider}
           customMapStyle={mapCustomStyle}
+          mapType={mapType}
           userInterfaceStyle="dark"
           showsCompass={false}
           showsMyLocationButton={false}
           toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
-          onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
+          {walkPathCoords.length > 1 && (
+            <Polyline
+              coordinates={walkPathCoords}
+              strokeColor={MINT}
+              strokeWidth={4}
+              lineDashPattern={[2, 10]}
+              lineCap="round"
+              lineJoin="round"
+            />
+          )}
           {position && (
-            <>
-              <HeadingCone
-                latitude={position.lat}
-                longitude={position.lon}
-                mapDelta={mapDelta}
-                heading={coneHeading}
-              />
-              {walkPathCoords.length > 1 && (
-                <>
-                  <Polyline
-                    coordinates={walkPathCoords}
-                    strokeColor="rgba(15, 23, 42, 0.85)"
-                    strokeWidth={7}
-                    lineCap="round"
-                    lineJoin="round"
-                  />
-                  <Polyline
-                    coordinates={walkPathCoords}
-                    strokeColor={lineColor}
-                    strokeWidth={4}
-                    lineCap="round"
-                    lineJoin="round"
-                  />
-                </>
-              )}
-              <Marker
-                coordinate={{ latitude: position.lat, longitude: position.lon }}
-                anchor={{ x: 0.5, y: 0.5 }}
-                tracksViewChanges={false}
-              >
-                <View style={styles.userPuck}>
-                  <View style={styles.userPuckInner} />
-                </View>
-              </Marker>
-            </>
+            <Marker
+              coordinate={{ latitude: position.lat, longitude: position.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View style={styles.userDot}>
+                <View style={styles.userDotInner} />
+              </View>
+            </Marker>
           )}
           <Marker
             coordinate={{ latitude: stop.lat, longitude: stop.lon }}
-            anchor={{ x: 0.5, y: 0.5 }}
+            anchor={{ x: 0.5, y: 0.78 }}
+            tracksViewChanges={false}
           >
-            <View style={[styles.stopDot, { borderColor: lineColor }]}>
-              <MapPin size={13} color={colors.text} />
+            <View style={styles.stopMarkerWrap}>
+              <View style={styles.stopLabel}>
+                <Text style={styles.stopLabelText} numberOfLines={1}>
+                  {stopLabel}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.stopBadge,
+                  { backgroundColor: walkMode ? DEST : lineColor }
+                ]}
+              >
+                {walkMode ? (
+                  <Flag size={15} color="#FFFFFF" />
+                ) : (
+                  <Bus size={16} color={lineInk} />
+                )}
+              </View>
             </View>
           </Marker>
         </MapView>
       )}
 
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()}>
-          <ChevronLeft size={20} color={colors.text} />
-        </Pressable>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.eyebrow}>{walkMode ? 'YÜRÜYEREK GİT' : 'DURAĞA YÜRÜ'}</Text>
-          <Text style={styles.topTitle} numberOfLines={1}>
-            {lineCode ? `${lineCode} · ` : ''}
-            {stop.name}
-          </Text>
+      <View style={[styles.topWrap, { paddingTop: insets.top + 4 }]} pointerEvents="box-none">
+        <Text style={styles.breadcrumb}>
+          {walkMode ? 'Nerede? Hedefe Yürü' : 'Nerede? Durağa Yürü'}
+        </Text>
+        <View style={styles.instructionCard}>
+          <View style={styles.instructionIcon}>
+            <InstructionIcon size={20} color={MINT} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {instruction.distanceText ? (
+              <Text style={styles.instructionAhead}>{instruction.distanceText}</Text>
+            ) : null}
+            <Text style={styles.instructionText} numberOfLines={2}>
+              {instruction.text}
+            </Text>
+          </View>
         </View>
       </View>
 
-      <View style={[styles.card, { paddingBottom: insets.bottom + 18 }]}>
+      {validStop && position && (
+        <Pressable
+          style={({ pressed }) => [
+            styles.recenterBtn,
+            { bottom: insets.bottom + 158 },
+            pressed && styles.pressed
+          ]}
+          onPress={() => {
+            fittedRef.current = false;
+            autoFitDoneRef.current = true;
+            fitBoth(position);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Haritayı konumuma ortala"
+        >
+          <LocateFixed size={18} color={MINT} />
+        </Pressable>
+      )}
+
+      <View style={[styles.card, { paddingBottom: Math.max(insets.bottom, 12) + 2 }]}>
         {!validStop ? (
-          <Text style={styles.errorText}>Durak bilgisi geçersiz.</Text>
+          <>
+            <Text style={styles.errorText}>Durak bilgisi geçersiz.</Text>
+            <Pressable style={styles.endBtnFull} onPress={endGuidance}>
+              <Text style={styles.endBtnText}>Geri Dön</Text>
+            </Pressable>
+          </>
         ) : error ? (
           <>
             <Text style={styles.errorText}>{error}</Text>
             <Text style={styles.helper}>Konum izni olmadan yürüyüş rehberi çalışmaz.</Text>
+            <Pressable style={styles.endBtnFull} onPress={endGuidance}>
+              <Text style={styles.endBtnText}>Yönlendirmeyi Bitir</Text>
+            </Pressable>
           </>
         ) : !position ? (
-          <Text style={styles.helper}>Konum alınıyor…</Text>
+          <>
+            <Text style={styles.helper}>Konum alınıyor…</Text>
+            <Pressable style={styles.endBtnFull} onPress={endGuidance}>
+              <Text style={styles.endBtnText}>Yönlendirmeyi Bitir</Text>
+            </Pressable>
+          </>
         ) : (
           <>
-            <View style={styles.row}>
-              <View style={[styles.arrowCircle, arrived && { backgroundColor: colors.text }]}>
-                <Navigation
-                  size={22}
-                  color={arrived ? colors.bg : colors.text}
-                  style={{ transform: [{ rotate: `${arrow}deg` }] }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.distance}>
-                  {arrived
-                    ? walkMode
-                      ? 'Hedefe ulaştın'
-                      : 'Durağa ulaştın'
-                    : `${Math.round(distance)} m`}
-                </Text>
-                <Text style={styles.sub}>
-                  {arrived
-                    ? walkMode
-                      ? 'Varış noktasındasın.'
-                      : 'Otobüsü bekleyebilirsin.'
-                    : `~${walkingMinutes(distance)} dk yürüme · ${stop.name}`}
+            <View style={styles.cardTop}>
+              <View style={styles.cardTopLeft}>
+                <Text style={styles.bigTime}>{arrived ? 'Vardın' : `${walkMins} dk`}</Text>
+                <Text style={styles.metaText}>
+                  {arrived ? stopLabel : `${Math.round(distance)} m · ${arrivalTime}`}
                 </Text>
               </View>
+              {lineCode ? (
+                <View style={styles.cardTopRight}>
+                  <View style={[styles.lineBadge, { backgroundColor: lineColor }]}>
+                    <Text style={[styles.lineBadgeText, { color: lineInk }]}>{lineCode}</Text>
+                  </View>
+                  {departIn != null ? (
+                    <Text style={styles.departText}>Kalkışa {Math.round(departIn)} dk</Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+            <Text style={styles.walkSub} numberOfLines={1}>
+              {arrived
+                ? walkMode
+                  ? 'Hedefe ulaştın.'
+                  : 'Durağa ulaştın, otobüsü bekleyebilirsin.'
+                : walkSubtitle}
+            </Text>
+            <View style={styles.actions}>
               <Pressable
-                style={styles.recenterBtn}
-                onPress={() => {
-                  fittedRef.current = false;
-                  autoFitDoneRef.current = true;
-                  fitBoth(position);
-                }}
+                style={({ pressed }) => [styles.voiceBtn, pressed && styles.pressed]}
+                onPress={announceInstruction}
+                accessibilityRole="button"
+                accessibilityLabel="Yönlendirmeyi sesli oku"
               >
-                <Navigation size={16} color={colors.muted} />
+                <Volume2 size={18} color={TEXT} />
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.endBtn, pressed && styles.pressed]}
+                onPress={endGuidance}
+                accessibilityRole="button"
+                accessibilityLabel="Yönlendirmeyi bitir"
+              >
+                <Text style={styles.endBtnText}>Yönlendirmeyi Bitir</Text>
               </Pressable>
             </View>
-            {!arrived && (
-              <Text style={styles.hint}>
-                Ok yönünde yürü; harita konumunla birlikte güncellenir.
-              </Text>
-            )}
           </>
         )}
       </View>
@@ -292,86 +513,144 @@ export default function WalkScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
-  topBar: {
+  root: { flex: 1, backgroundColor: BG },
+  pressed: { opacity: 0.82 },
+  topWrap: {
     position: 'absolute',
     left: 14,
     right: 14,
-    top: 0,
+    top: 0
+  },
+  breadcrumb: {
+    color: '#93A39D',
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginLeft: 4,
+    marginBottom: 8
+  },
+  instructionCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(17, 21, 27, 0.94)',
+    gap: 12,
+    padding: 12,
+    borderRadius: 20,
+    backgroundColor: 'rgba(17, 23, 22, 0.95)',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(255,255,255,0.08)'
+  },
+  instructionIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(94,234,212,0.12)',
     alignItems: 'center',
     justifyContent: 'center'
   },
-  eyebrow: { color: colors.dim, fontSize: 9.5, fontWeight: '700', letterSpacing: 0.6 },
-  topTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  instructionAhead: { color: MINT, fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
+  instructionText: { color: TEXT, fontSize: 15.5, fontWeight: '800', lineHeight: 20, marginTop: 2 },
+  recenterBtn: {
+    position: 'absolute',
+    right: 14,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(17, 23, 22, 0.95)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   card: {
     position: 'absolute',
     left: 14,
     right: 14,
     bottom: 0,
-    padding: 16,
-    borderRadius: 20,
-    backgroundColor: 'rgba(13, 16, 22, 0.97)',
+    padding: 14,
+    borderRadius: 22,
+    backgroundColor: CARD,
     borderWidth: 1,
-    borderColor: colors.border
+    borderColor: 'rgba(255,255,255,0.07)'
   },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  arrowCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: colors.border,
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10
+  },
+  cardTopLeft: { flexDirection: 'row', alignItems: 'baseline', gap: 8, flexShrink: 1 },
+  bigTime: { color: TEXT, fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
+  metaText: { color: SUB, fontSize: 12.5, fontWeight: '600' },
+  cardTopRight: { alignItems: 'flex-end', gap: 4 },
+  lineBadge: {
+    minWidth: 34,
+    height: 22,
+    paddingHorizontal: 7,
+    borderRadius: 7,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  distance: { color: colors.text, fontSize: 22, fontWeight: '800' },
-  sub: { color: colors.muted, fontSize: 12, marginTop: 2 },
-  recenterBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  lineBadgeText: { fontSize: 11, fontWeight: '800' },
+  departText: { color: MINT, fontSize: 11, fontWeight: '700' },
+  walkSub: { color: SUB, fontSize: 13, fontWeight: '500', marginTop: 4 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  voiceBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: INNER,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  endBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: INNER,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  endBtnFull: {
+    marginTop: 12,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: INNER,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  endBtnText: { color: TEXT, fontSize: 13.5, fontWeight: '700' },
+  helper: { color: MUTED, fontSize: 13 },
+  errorText: { color: '#F87171', fontSize: 13, fontWeight: '600' },
+  userDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: MINT,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  userDotInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#0B100F' },
+  stopMarkerWrap: { alignItems: 'center' },
+  stopLabel: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(13, 18, 17, 0.95)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 6
+  },
+  stopLabelText: { color: TEXT, fontSize: 11.5, fontWeight: '700' },
+  stopBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)'
-  },
-  hint: { color: colors.dim, fontSize: 11, marginTop: 12 },
-  helper: { color: colors.muted, fontSize: 12.5 },
-  errorText: { color: '#F87171', fontSize: 13, fontWeight: '600' },
-  userPuck: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(96,165,250,0.22)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  userPuckInner: {
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-    backgroundColor: colors.white,
     borderWidth: 2,
-    borderColor: colors.surface
-  },
-  stopDot: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: colors.surfaceElevated,
-    borderWidth: 3,
-    alignItems: 'center',
-    justifyContent: 'center'
+    borderColor: 'rgba(9, 13, 12, 0.6)'
   }
 });

@@ -14,7 +14,6 @@ import {
   ChevronDown,
   ChevronUp,
   ChevronRight,
-  Bus,
   Footprints,
   List,
   Search,
@@ -25,10 +24,11 @@ import { useApp } from '../state/AppContext';
 import { NoBusState } from './StateViews';
 import { calculateFare } from '../data/fares';
 import {
+  addMinutes,
   destOf,
+  fmtClock,
   fmtDuration,
-  fmtWalkKm,
-  walkDistanceKm,
+  fmtTL,
   walkMinutes
 } from '../lib/routeDisplay';
 import { getLineInk } from '../lib/lineColors';
@@ -49,14 +49,6 @@ const isWalkOnly = (route) =>
   Boolean(
     route?.isWalkOnly || route?.id === 'walk_only' || (!route?.isTransfer && route?.name === 'Sadece Yürü')
   );
-
-const fmtTL = (amount) => `${Number(amount).toFixed(2).replace('.', ',')} ₺`;
-
-const fmtClock = (date) =>
-  date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-
-const addMinutes = (date, minutes) =>
-  new Date(date.getTime() + Math.max(0, Number(minutes) || 0) * 60000);
 
 const FILTERS = [
   { key: 'onerilen', label: 'Önerilen' },
@@ -79,13 +71,9 @@ const decorate = (route, idx, now) => {
   const leg1Min =
     Math.round(Number(legs[0]?.minutes) || 0) ||
     Math.max(0, Math.round(Number(route.busTimeMins) || 0) - transferWaitMin - leg2Min);
-  const startWalkKm = walkDistanceKm(route, 'start');
-  const endWalkKm = walkDistanceKm(route, 'end');
   const startWalkMin = walkMinutes(route, 'start');
   const endWalkMin = walkMinutes(route, 'end');
   const totalWalkMin = startWalkMin + endWalkMin;
-  const transferWalkKm =
-    Number(route.transferWalkDistance) > 0 ? Number(route.transferWalkDistance) : 0;
 
   const depDate = addMinutes(now, startWalkMin);
   const arrDate = addMinutes(now, Number(route.totalTime) || 0);
@@ -126,12 +114,8 @@ const decorate = (route, idx, now) => {
     leg1Min,
     leg2Min,
     transferWaitMin,
-    startWalkKm,
-    endWalkKm,
     startWalkMin,
-    endWalkMin,
     totalWalkMin,
-    transferWalkKm,
     startTime,
     depTime,
     arrTime,
@@ -140,8 +124,7 @@ const decorate = (route, idx, now) => {
     secondTitle,
     secondSub,
     meta,
-    fare: calculateFare('tam', transfer),
-    studentFare: calculateFare('ogrenci', transfer)
+    fare: calculateFare('tam', transfer)
   };
 };
 
@@ -171,13 +154,11 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
   } = useApp();
   const [filter, setFilter] = useState('onerilen');
   const [showAll, setShowAll] = useState(false);
-  const [stepsOpen, setStepsOpen] = useState(false);
   const [now] = useState(() => new Date());
 
   useEffect(() => {
     setFilter('onerilen');
     setShowAll(false);
-    setStepsOpen(false);
   }, [routes]);
 
   const hasRoutes = Boolean(routes?.length);
@@ -233,7 +214,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
     );
   }
 
-  const goWalk = (stop, { line = '', color = '#64748B', head = '', mode } = {}) => {
+  const goWalk = (stop, { line = '', color = '#64748B', head = '', stopId = '', mode } = {}) => {
     if (!stop?.lat || !stop?.lon) return;
     router.push({
       pathname: '/walk',
@@ -244,6 +225,7 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
         line: String(line),
         color: String(color),
         head: String(head),
+        ...(stopId ? { stopId: String(stopId) } : {}),
         ...(mode ? { mode } : {})
       }
     });
@@ -253,7 +235,8 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
     goWalk(route?.startStop, {
       line: route.legs?.[0]?.line || route.line1 || route.name || '',
       color: route.color || '#3B82F6',
-      head: route.legs?.[0]?.headSign || route.description || ''
+      head: route.legs?.[0]?.headSign || route.description || '',
+      stopId: route?.startStop?.id || ''
     });
   };
 
@@ -292,14 +275,12 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
   const applyFilter = (key) => {
     setFilter(key);
     setShowAll(false);
-    setStepsOpen(false);
     const next = orderByFilter(all, key);
     if (next.length) setSelectedIdx(next[0].idx);
   };
 
   const selectRoute = (idx) => {
     setSelectedIdx(idx);
-    setStepsOpen(false);
   };
 
   const renderSelected = (item) => {
@@ -314,19 +295,13 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
       c2,
       leg1Min,
       leg2Min,
-      startWalkKm,
-      endWalkKm,
-      startWalkMin,
-      endWalkMin,
-      transferWalkKm,
       startTime,
       arrTime,
       firstTitle,
       firstSub,
       secondTitle,
       secondSub,
-      fare,
-      studentFare
+      fare
     } = item;
     const isFastest = idx === fastestIdx;
     const walkFaster =
@@ -418,72 +393,16 @@ export default function RouteSheet({ bottomInset = 0, onChangeOrigin, onChangeDe
                 <Text style={styles.goBtnText}>Durağa Git</Text>
               </Pressable>
               <Pressable
-                style={[styles.stepsCircle, stepsOpen && styles.stepsCircleActive]}
-                onPress={() => setStepsOpen((v) => !v)}
+                style={styles.stepsCircle}
+                onPress={() => router.push('/steps')}
                 accessibilityRole="button"
-                accessibilityLabel="Adımlar"
+                accessibilityLabel="Rota adımları"
               >
-                <List size={18} color={stepsOpen ? MINT_INK : TEXT} />
+                <List size={18} color={TEXT} />
               </Pressable>
             </>
           )}
         </View>
-
-        {stepsOpen && !walkOnly ? (
-          <View style={styles.stepsBox}>
-            {startWalkKm > 0 && (
-              <StepRow
-                icon={Footprints}
-                text={`${route.startStop?.name || 'Durak'} durağına yürü (${startWalkMin} dk · ${fmtWalkKm(startWalkKm)})`}
-              />
-            )}
-            <StepRow
-              icon={Bus}
-              text={`${l1} hattına bin${
-                route.legs?.[0]?.headSign ? ` (${route.legs[0].headSign})` : ''
-              }${
-                route.legs?.[0]?.stopCount || route.legs?.[0]?.stops?.length
-                  ? ` · ${route.legs[0].stopCount || route.legs[0].stops.length} durak`
-                  : ''
-              }`}
-            />
-            {transfer && (
-              <>
-                <StepRow
-                  icon={Bus}
-                  text={`${route.transferStop?.name || 'Aktarma durağı'} durağında in${
-                    transferWalkKm > 0 ? `, ${fmtWalkKm(transferWalkKm)} yürü` : ''
-                  }, ${l2} hattına aktarma yap`}
-                />
-                <StepRow
-                  icon={Bus}
-                  text={`${l2} hattına bin${
-                    route.legs?.[1]?.headSign ? ` (${route.legs[1].headSign})` : ''
-                  }${
-                    route.legs?.[1]?.stopCount || route.legs?.[1]?.stops?.length
-                      ? ` · ${route.legs[1].stopCount || route.legs[1].stops.length} durak`
-                      : ''
-                  }`}
-                />
-              </>
-            )}
-            <StepRow
-              icon={Bus}
-              text={`${route.endStop?.name || 'İniş durağı'} durağında in`}
-            />
-            {endWalkKm > 0 && (
-              <StepRow
-                icon={Footprints}
-                text={`Hedefe yürü (${endWalkMin} dk · ${fmtWalkKm(endWalkKm)})`}
-              />
-            )}
-            <Text style={styles.stepArrive}>Varış: {toLocation?.name || 'Hedef'}</Text>
-            <Text style={styles.fareNote}>
-              Ücret: Tam {fmtTL(fare)} · Öğrenci {fmtTL(studentFare)}
-              {transfer ? ' (aktarmalı)' : ''}
-            </Text>
-          </View>
-        ) : null}
       </Pressable>
     );
   };
@@ -607,15 +526,6 @@ function Grabber() {
   return (
     <View style={styles.grabberBox}>
       <View style={styles.grabber} />
-    </View>
-  );
-}
-
-function StepRow({ icon: Icon, text }) {
-  return (
-    <View style={styles.stepRow}>
-      <Icon size={13} color={MUTED} style={{ marginTop: 2 }} />
-      <Text style={styles.stepLine}>{text}</Text>
     </View>
   );
 }
@@ -769,7 +679,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  stepsCircleActive: { backgroundColor: MINT, borderColor: MINT },
   sectionLabel: {
     color: MUTED,
     fontSize: 10.5,
@@ -819,17 +728,6 @@ const styles = StyleSheet.create({
     backgroundColor: MINT
   },
   filterResetText: { color: MINT_INK, fontSize: 11.5, fontWeight: '800' },
-  stepsBox: {
-    gap: 5,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    marginTop: 10
-  },
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  stepLine: { flex: 1, color: MUTED, fontSize: 11.5, lineHeight: 16 },
-  stepArrive: { color: TEXT, fontSize: 11.5, fontWeight: '600', marginTop: 2 },
-  fareNote: { color: DIM, fontSize: 10.5, fontWeight: '600' },
   skBigCard: {
     padding: 14,
     borderRadius: 20,

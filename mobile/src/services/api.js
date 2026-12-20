@@ -211,6 +211,35 @@ export const fetchWalkingPath = async (fromLat, fromLon, toLat, toLon) => {
   ];
 };
 
+// Yaya güzergâhı + adım/manevra bilgisi (yönlendirme kartı için).
+export const fetchWalkingRoute = async (fromLat, fromLon, toLat, toLon) => {
+  const fallback = {
+    points: [
+      [fromLat, fromLon],
+      [toLat, toLon]
+    ],
+    steps: []
+  };
+  if (!fromLat || !fromLon || !toLat || !toLon) return { points: [], steps: [] };
+  if (!MAPBOX_TOKEN) return fallback;
+
+  try {
+    const url = `https://api.mapbox.com/directions/v5/mapbox/walking/${fromLon},${fromLat};${toLon},${toLat}?geometries=geojson&steps=true&access_token=${MAPBOX_TOKEN}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const route = data.routes?.[0];
+    if (route?.geometry?.coordinates) {
+      return {
+        points: route.geometry.coordinates.map((c) => [c[1], c[0]]),
+        steps: route.legs?.[0]?.steps || []
+      };
+    }
+  } catch (err) {
+    console.warn('Mapbox walking route error:', err);
+  }
+  return fallback;
+};
+
 // 3. Rota çizgilerini gerçek yollara hizala (bus güzergahı doğru takip etsin diye)
 // Normalizasyon: {lat,lon} veya [lat,lon] kabul eder, ardışık tekrarları ve uçları temizler.
 const normalizePathPoints = (points) => {

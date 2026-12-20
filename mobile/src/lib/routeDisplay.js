@@ -43,3 +43,11 @@ export const destOf = (headSign) => {
   const parts = value.split(' - ');
   return parts[parts.length - 1].trim();
 };
+
+export const fmtTL = (amount) => `${Number(amount).toFixed(2).replace('.', ',')} ₺`;
+
+export const fmtClock = (date) =>
+  date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+
+export const addMinutes = (date, minutes) =>
+  new Date(date.getTime() + Math.max(0, Number(minutes) || 0) * 60000);
