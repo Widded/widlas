@@ -756,8 +756,8 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Otobüs Nerede?"
             >
-              <Bus size={19} color={MINT} />
-              <Text style={[styles.dockText, styles.dockTextActive]} numberOfLines={1}>
+              <Bus size={19} color={SUB} />
+              <Text style={styles.dockText} numberOfLines={1}>
                 Nerede
               </Text>
             </Pressable>
@@ -1027,7 +1027,6 @@ const styles = StyleSheet.create({
   },
   dockItemPressed: { backgroundColor: 'rgba(255,255,255,0.06)' },
   dockText: { color: SUB, fontSize: 10.5, fontWeight: '700' },
-  dockTextActive: { color: MINT },
   userHalo: {
     width: 68,
     height: 68,
