@@ -291,7 +291,7 @@ export default function HomeScreen() {
     if (!mapRef.current || !mapReady || !fitCoords.length) return;
     mapRef.current.fitToCoordinates(fitCoords, {
       edgePadding: {
-        top: insets.top + 120,
+        top: insets.top + 96,
         right: 36,
         bottom: Math.round(winHeight * 0.5),
         left: 36
@@ -515,7 +515,7 @@ export default function HomeScreen() {
       </MapView>
 
       {/* Üst alan */}
-      <View style={[styles.topWrap, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
+      <View style={[styles.topWrap, { paddingTop: insets.top + 4 }]} pointerEvents="box-none">
         {offline && <OfflineBanner />}
         {routeMode ? (
           <View style={styles.routesHeader}>
@@ -855,19 +855,19 @@ const styles = StyleSheet.create({
   routesHeader: { gap: 0 },
   routesBreadcrumb: {
     color: '#93A39D',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
     marginLeft: 4,
-    marginBottom: 8
+    marginBottom: 4
   },
   routeTopCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingLeft: 14,
-    paddingRight: 10,
-    paddingVertical: 8,
-    borderRadius: 22,
+    gap: 6,
+    paddingLeft: 12,
+    paddingRight: 8,
+    paddingVertical: 4,
+    borderRadius: 20,
     backgroundColor: 'rgba(17, 23, 22, 0.94)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)'
@@ -876,23 +876,23 @@ const styles = StyleSheet.create({
   routeLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
-    minHeight: 36
+    gap: 9,
+    paddingVertical: 6,
+    minHeight: 32
   },
   routeDotOrigin: { width: 9, height: 9, borderRadius: 5, backgroundColor: ROUTE_MINT },
   routeDotDest: { width: 9, height: 9, borderRadius: 5, backgroundColor: ROUTE_DEST },
   routeDotConnector: {
     width: 1,
-    height: 14,
+    height: 10,
     marginLeft: 4,
     backgroundColor: 'rgba(255,255,255,0.18)'
   },
-  routeLineText: { flex: 1, color: ROUTE_TEXT, fontSize: 15, fontWeight: '700' },
+  routeLineText: { flex: 1, color: ROUTE_TEXT, fontSize: 14.5, fontWeight: '700' },
   routeIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
     justifyContent: 'center'
