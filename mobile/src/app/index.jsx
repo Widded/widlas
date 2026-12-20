@@ -141,15 +141,34 @@ export default function HomeScreen() {
     };
   }, [nearbyStop?.stop, offline, isFocused]);
 
-  const routeCoords = useMemo(() => {
-    const geometries = [];
-    if (activeRoute?.routeGeometry?.length > 1) geometries.push(activeRoute.routeGeometry);
-    if (activeRoute?.routeGeometry1?.length > 1) geometries.push(activeRoute.routeGeometry1);
-    if (activeRoute?.routeGeometry2?.length > 1) geometries.push(activeRoute.routeGeometry2);
-    return geometries.flatMap((geometry) =>
-      geometry.map(([lat, lon]) => ({ latitude: lat, longitude: lon }))
-    );
+  const routeLegs = useMemo(() => {
+    if (!activeRoute) return [];
+    const toCoords = (geometry) =>
+      (geometry || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon }));
+    if (activeRoute.isTransfer) {
+      return [
+        {
+          key: 'leg1',
+          color: activeRoute.color || '#3B82F6',
+          coordinates: toCoords(activeRoute.routeGeometry1)
+        },
+        {
+          key: 'leg2',
+          color: activeRoute.color2 || '#F59E0B',
+          coordinates: toCoords(activeRoute.routeGeometry2)
+        }
+      ].filter((leg) => leg.coordinates.length > 1);
+    }
+    const coordinates = toCoords(activeRoute.routeGeometry);
+    return coordinates.length > 1
+      ? [{ key: 'leg1', color: activeRoute.color || '#3B82F6', coordinates }]
+      : [];
   }, [activeRoute]);
+
+  const routeCoords = useMemo(
+    () => routeLegs.flatMap((leg) => leg.coordinates),
+    [routeLegs]
+  );
 
   const walkOriginLat =
     fromLocation?.lat && fromLocation?.lon ? fromLocation.lat : liveLocation?.lat;
@@ -282,24 +301,24 @@ export default function HomeScreen() {
           />
         )}
 
-        {routeCoords.length > 1 && (
-          <>
+        {routeLegs.map((leg) => (
+          <React.Fragment key={leg.key}>
             <Polyline
-              coordinates={routeCoords}
+              coordinates={leg.coordinates}
               strokeColor="rgba(15, 23, 42, 0.85)"
               strokeWidth={8}
               lineCap="round"
               lineJoin="round"
             />
             <Polyline
-              coordinates={routeCoords}
-              strokeColor={ACCENT}
+              coordinates={leg.coordinates}
+              strokeColor={leg.color}
               strokeWidth={5}
               lineCap="round"
               lineJoin="round"
             />
-          </>
-        )}
+          </React.Fragment>
+        ))}
 
         {liveLocation && (
           <>
