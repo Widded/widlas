@@ -17,7 +17,7 @@ import {
   History,
   Bus,
   ChevronRight,
-  ArrowLeftRight,
+  ArrowUpDown,
   Bookmark,
   Route as RouteIcon
 } from 'lucide-react-native';
@@ -50,6 +50,31 @@ const distanceMeters = (lat1, lon1, lat2, lon2) => {
       Math.sin(dLon / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
+
+const pointAlongGeometry = (geometry, fraction = 0.5) => {
+  if (!Array.isArray(geometry) || geometry.length < 2) return null;
+  const cumulative = [0];
+  for (let i = 1; i < geometry.length; i += 1) {
+    const [lat1, lon1] = geometry[i - 1];
+    const [lat2, lon2] = geometry[i];
+    cumulative.push(cumulative[i - 1] + distanceMeters(lat1, lon1, lat2, lon2));
+  }
+  const total = cumulative[cumulative.length - 1];
+  if (total < 1) return null;
+  const target = total * fraction;
+  let seg = 1;
+  while (seg < cumulative.length && cumulative[seg] < target) seg += 1;
+  if (seg >= geometry.length) seg = geometry.length - 1;
+  const segLen = Math.max(1, cumulative[seg] - cumulative[seg - 1]);
+  const t = (target - cumulative[seg - 1]) / segLen;
+  const [lat1, lon1] = geometry[seg - 1];
+  const [lat2, lon2] = geometry[seg];
+  return { latitude: lat1 + (lat2 - lat1) * t, longitude: lon1 + (lon2 - lon1) * t };
+};
+
+const ROUTE_TEXT = '#E6ECE9';
+const ROUTE_MINT = '#5EEAD4';
+const ROUTE_DEST = '#F43F5E';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -86,6 +111,9 @@ export default function HomeScreen() {
   const mapRef = useRef(null);
 
   const activeRoute = routes?.[selectedIdx] || null;
+  const routeMode = Boolean(routes || noRoutes || loadingRoute);
+  const routeOrigin =
+    fromLocation?.lat && fromLocation?.lon ? fromLocation : liveLocation;
 
   // Yakın duraklar (haritada işaretlenir, ilki kartta gösterilir)
   const nearbyStops = useMemo(() => {
@@ -145,30 +173,68 @@ export default function HomeScreen() {
     if (!activeRoute) return [];
     const toCoords = (geometry) =>
       (geometry || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon }));
+    const makeLeg = (key, code, color, geometry) => ({
+      key,
+      code,
+      color,
+      coordinates: toCoords(geometry),
+      labelPoint: pointAlongGeometry(geometry, 0.5)
+    });
     if (activeRoute.isTransfer) {
       return [
-        {
-          key: 'leg1',
-          color: activeRoute.color || '#3B82F6',
-          coordinates: toCoords(activeRoute.routeGeometry1)
-        },
-        {
-          key: 'leg2',
-          color: activeRoute.color2 || '#F59E0B',
-          coordinates: toCoords(activeRoute.routeGeometry2)
-        }
+        makeLeg(
+          'leg1',
+          activeRoute.line1 || activeRoute.legs?.[0]?.line || '',
+          activeRoute.color || '#3B82F6',
+          activeRoute.routeGeometry1
+        ),
+        makeLeg(
+          'leg2',
+          activeRoute.line2 || activeRoute.legs?.[1]?.line || '',
+          activeRoute.color2 || '#F59E0B',
+          activeRoute.routeGeometry2
+        )
       ].filter((leg) => leg.coordinates.length > 1);
     }
-    const coordinates = toCoords(activeRoute.routeGeometry);
-    return coordinates.length > 1
-      ? [{ key: 'leg1', color: activeRoute.color || '#3B82F6', coordinates }]
-      : [];
+    const leg = makeLeg(
+      'leg1',
+      activeRoute.name || activeRoute.legs?.[0]?.line || '',
+      activeRoute.color || '#3B82F6',
+      activeRoute.routeGeometry
+    );
+    return leg.coordinates.length > 1 ? [leg] : [];
   }, [activeRoute]);
 
   const routeCoords = useMemo(
     () => routeLegs.flatMap((leg) => leg.coordinates),
     [routeLegs]
   );
+
+  const routeStopPills = useMemo(() => {
+    if (!activeRoute || activeRoute.isWalkOnly || activeRoute.id === 'walk_only') return [];
+    const pills = [];
+    const start = activeRoute.startStop;
+    if (start?.lat && start?.lon && start?.name) {
+      pills.push({
+        key: 'start',
+        name: start.name,
+        latitude: start.lat,
+        longitude: start.lon,
+        color: activeRoute.color || '#3B82F6'
+      });
+    }
+    const transfer = activeRoute.transferStop;
+    if (activeRoute.isTransfer && transfer?.lat && transfer?.lon) {
+      pills.push({
+        key: 'transfer',
+        name: transfer.name || 'Aktarma',
+        latitude: transfer.lat,
+        longitude: transfer.lon,
+        color: activeRoute.color2 || '#F59E0B'
+      });
+    }
+    return pills;
+  }, [activeRoute]);
 
   const walkOriginLat =
     fromLocation?.lat && fromLocation?.lon ? fromLocation.lat : liveLocation?.lat;
@@ -224,10 +290,15 @@ export default function HomeScreen() {
   const fitRoute = useCallback(() => {
     if (!mapRef.current || !mapReady || !fitCoords.length) return;
     mapRef.current.fitToCoordinates(fitCoords, {
-      edgePadding: { top: 125, right: 40, bottom: Math.round(winHeight * 0.64), left: 40 },
+      edgePadding: {
+        top: insets.top + 120,
+        right: 36,
+        bottom: Math.round(winHeight * 0.65),
+        left: 36
+      },
       animated: true
     });
-  }, [mapReady, fitCoords, winHeight]);
+  }, [insets.top, mapReady, fitCoords, winHeight]);
 
   useEffect(() => {
     fitRoute();
@@ -320,7 +391,64 @@ export default function HomeScreen() {
           </React.Fragment>
         ))}
 
-        {liveLocation && (
+        {routeLegs.map((leg) =>
+          leg.labelPoint && leg.code ? (
+            <Marker
+              key={`leg_label_${leg.key}`}
+              coordinate={leg.labelPoint}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View style={[styles.mapLinePill, { backgroundColor: leg.color }]}>
+                <Text style={[styles.mapLinePillText, { color: getLineInk(leg.color) }]}>
+                  {leg.code}
+                </Text>
+              </View>
+            </Marker>
+          ) : null
+        )}
+
+        {routeStopPills.map((pill) => (
+          <Marker
+            key={`stop_pill_${pill.key}`}
+            coordinate={{ latitude: pill.latitude, longitude: pill.longitude }}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
+          >
+            <View style={styles.mapStopPill}>
+              <View style={[styles.mapStopPillDot, { backgroundColor: pill.color }]} />
+              <Text style={styles.mapStopPillText} numberOfLines={1}>
+                {pill.name}
+              </Text>
+            </View>
+          </Marker>
+        ))}
+
+        {routeMode && routeOrigin?.lat && routeOrigin?.lon && (
+          <Marker
+            coordinate={{ latitude: routeOrigin.lat, longitude: routeOrigin.lon }}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
+          >
+            <View style={styles.originDot}>
+              <View style={styles.originDotInner} />
+            </View>
+          </Marker>
+        )}
+
+        {routeMode && toLocation?.lat && toLocation?.lon && (
+          <Marker
+            coordinate={{ latitude: toLocation.lat, longitude: toLocation.lon }}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
+          >
+            <View style={styles.destDot}>
+              <View style={styles.destDotInner} />
+            </View>
+          </Marker>
+        )}
+
+        {!routeMode && liveLocation && (
           <>
             <HeadingCone
               latitude={liveLocation.lat}
@@ -338,7 +466,8 @@ export default function HomeScreen() {
           </>
         )}
 
-        {fromLocation?.lat &&
+        {!routeMode &&
+          fromLocation?.lat &&
           (!liveLocation ||
             distanceMeters(
               fromLocation.lat,
@@ -354,7 +483,7 @@ export default function HomeScreen() {
             </Marker>
           )}
 
-        {toLocation?.lat && (
+        {!routeMode && toLocation?.lat && (
           <Marker
             key={`to_${toLocation.name || ''}_${toLocation.lat}`}
             coordinate={{ latitude: toLocation.lat, longitude: toLocation.lon }}
@@ -367,7 +496,7 @@ export default function HomeScreen() {
           </Marker>
         )}
 
-        {!routes && !noRoutes && !loadingRoute &&
+        {!routeMode &&
           nearbyStops.map(({ stop }, idx) => (
             <Marker
               key={`nearby_${stop.id || idx}`}
@@ -383,100 +512,59 @@ export default function HomeScreen() {
               </View>
             </Marker>
           ))}
-
-        {activeRoute?.startStop?.lat && activeRoute?.startStop?.lon && (
-          <Marker
-            coordinate={{ latitude: activeRoute.startStop.lat, longitude: activeRoute.startStop.lon }}
-            tracksViewChanges={false}
-            anchor={{ x: 0.5, y: 0.5 }}
-          >
-            <View style={styles.routePin}>
-              <View style={[styles.routePinDot, { backgroundColor: ACCENT }]} />
-              <Text style={styles.routePinText}>Biniş</Text>
-            </View>
-          </Marker>
-        )}
-
-        {activeRoute?.isTransfer &&
-          activeRoute?.transferStop?.lat &&
-          activeRoute?.transferStop?.lon && (
-            <Marker
-              coordinate={{
-                latitude: activeRoute.transferStop.lat,
-                longitude: activeRoute.transferStop.lon
-              }}
-              tracksViewChanges={false}
-              anchor={{ x: 0.5, y: 0.5 }}
-            >
-              <View style={styles.routePin}>
-                <View style={[styles.routePinDot, { backgroundColor: '#F59E0B' }]} />
-                <Text style={styles.routePinText}>Aktarma</Text>
-              </View>
-            </Marker>
-          )}
-
-        {activeRoute?.endStop?.lat && activeRoute?.endStop?.lon && (
-          <Marker
-            coordinate={{ latitude: activeRoute.endStop.lat, longitude: activeRoute.endStop.lon }}
-            tracksViewChanges={false}
-            anchor={{ x: 0.5, y: 0.5 }}
-          >
-            <View style={styles.routePin}>
-              <View style={[styles.routePinDot, { backgroundColor: '#F87171' }]} />
-              <Text style={styles.routePinText}>İniş</Text>
-            </View>
-          </Marker>
-        )}
       </MapView>
 
       {/* Üst alan */}
       <View style={[styles.topWrap, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
         {offline && <OfflineBanner />}
-        {(routes && activeRoute) || noRoutes || loadingRoute ? (
-          <View style={styles.routeTopCard}>
-            <View style={styles.routeLines}>
+        {routeMode ? (
+          <View style={styles.routesHeader}>
+            <Text style={styles.routesBreadcrumb}>Nerede? Rotalar</Text>
+            <View style={styles.routeTopCard}>
+              <View style={styles.routeLines}>
+                <Pressable
+                  style={({ pressed }) => [styles.routeLine, pressed && styles.pressed]}
+                  onPress={() => openSearch('from')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Kalkış noktasını değiştir"
+                >
+                  <View style={styles.routeDotOrigin} />
+                  <Text style={styles.routeLineText} numberOfLines={1}>
+                    {fromLocation?.name || 'Kalkış noktası'}
+                  </Text>
+                </Pressable>
+                <View style={styles.routeDotConnector} />
+                <Pressable
+                  style={({ pressed }) => [styles.routeLine, pressed && styles.pressed]}
+                  onPress={() => openSearch('to')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Varış noktasını değiştir"
+                >
+                  <View style={styles.routeDotDest} />
+                  <Text style={styles.routeLineText} numberOfLines={1}>
+                    {toLocation?.name || 'Varış noktası'}
+                  </Text>
+                </Pressable>
+              </View>
               <Pressable
-                style={({ pressed }) => [styles.routeLine, pressed && styles.pressed]}
-                onPress={() => openSearch('from')}
+                style={({ pressed }) => [styles.routeIconBtn, pressed && styles.pressed]}
+                onPress={swapLocations}
+                hitSlop={4}
                 accessibilityRole="button"
-                accessibilityLabel="Kalkış noktasını değiştir"
+                accessibilityLabel="Kalkış ve varışı değiştir"
               >
-                <View style={styles.routeDot} />
-                <Text style={styles.routeLineText} numberOfLines={1}>
-                  {fromLocation?.name || 'Kalkış noktası'}
-                </Text>
+                <ArrowUpDown size={17} color={ROUTE_TEXT} />
               </Pressable>
-              <View style={styles.routeLineDivider} />
               <Pressable
-                style={({ pressed }) => [styles.routeLine, pressed && styles.pressed]}
-                onPress={() => openSearch('to')}
+                style={({ pressed }) => [styles.routeIconBtn, pressed && styles.pressed]}
+                onPress={clearRoute}
+                hitSlop={4}
                 accessibilityRole="button"
-                accessibilityLabel="Varış noktasını değiştir"
+                accessibilityLabel="Rotayı temizle"
               >
-                <View style={[styles.routeDot, { backgroundColor: '#F87171' }]} />
-                <Text style={styles.routeLineText} numberOfLines={1}>
-                  {toLocation?.name || 'Varış noktası'}
-                </Text>
+                <X size={18} color={ROUTE_TEXT} />
               </Pressable>
             </View>
-            <Pressable
-              style={({ pressed }) => [styles.routeIconBtn, pressed && styles.pressed]}
-              onPress={swapLocations}
-              hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel="Kalkış ve varışı değiştir"
-            >
-              <ArrowLeftRight size={16} color={colors.text} />
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.routeIconBtn, pressed && styles.pressed]}
-              onPress={clearRoute}
-              hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel="Rotayı temizle"
-            >
-              <X size={17} color={colors.text} />
-            </Pressable>
           </View>
         ) : (
           <View style={styles.searchRow}>
@@ -764,23 +852,43 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
+  routesHeader: { gap: 0 },
+  routesBreadcrumb: {
+    color: '#93A39D',
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 4,
+    marginBottom: 8
+  },
   routeTopCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingLeft: 12,
-    paddingRight: 8,
-    paddingVertical: 5,
-    borderRadius: 20,
-    backgroundColor: 'rgba(13, 16, 22, 0.95)',
+    gap: 8,
+    paddingLeft: 14,
+    paddingRight: 10,
+    paddingVertical: 8,
+    borderRadius: 22,
+    backgroundColor: 'rgba(17, 23, 22, 0.94)',
     borderWidth: 1,
-    borderColor: colors.border
+    borderColor: 'rgba(255,255,255,0.08)'
   },
   routeLines: { flex: 1, minWidth: 0 },
-  routeLine: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 9, minHeight: 38 },
-  routeLineDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)', marginLeft: 17 },
-  routeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.text },
-  routeLineText: { flex: 1, color: colors.text, fontSize: 13, fontWeight: '700' },
+  routeLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    minHeight: 36
+  },
+  routeDotOrigin: { width: 9, height: 9, borderRadius: 5, backgroundColor: ROUTE_MINT },
+  routeDotDest: { width: 9, height: 9, borderRadius: 5, backgroundColor: ROUTE_DEST },
+  routeDotConnector: {
+    width: 1,
+    height: 14,
+    marginLeft: 4,
+    backgroundColor: 'rgba(255,255,255,0.18)'
+  },
+  routeLineText: { flex: 1, color: ROUTE_TEXT, fontSize: 15, fontWeight: '700' },
   routeIconBtn: {
     width: 40,
     height: 40,
@@ -789,6 +897,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
+  mapLinePill: {
+    minWidth: 38,
+    height: 26,
+    paddingHorizontal: 9,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(9, 13, 12, 0.85)'
+  },
+  mapLinePillText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.1 },
+  mapStopPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 7,
+    paddingRight: 10,
+    height: 28,
+    borderRadius: 999,
+    backgroundColor: 'rgba(13, 18, 17, 0.95)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)'
+  },
+  mapStopPillDot: { width: 7, height: 7, borderRadius: 4 },
+  mapStopPillText: { color: ROUTE_TEXT, fontSize: 11, fontWeight: '700' },
   pickBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -961,17 +1094,22 @@ const styles = StyleSheet.create({
   },
   stopDotNearest: { width: 20, height: 20, borderRadius: 10, borderColor: '#2DD4BF' },
   stopDotInner: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.white },
-  routePin: {
-    flexDirection: 'row',
+  originDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: ROUTE_MINT,
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(17, 21, 27, 0.96)',
-    borderWidth: 1,
-    borderColor: colors.border
+    justifyContent: 'center'
   },
-  routePinDot: { width: 7, height: 7, borderRadius: 4 },
-  routePinText: { color: colors.text, fontSize: 10, fontWeight: '800' }
+  originDotInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#0B100F' },
+  destDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(244, 63, 94, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  destDotInner: { width: 12, height: 12, borderRadius: 6, backgroundColor: ROUTE_DEST }
 });
