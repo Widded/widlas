@@ -92,6 +92,7 @@ export default function HomeScreen() {
     selectedIdx,
     loadingRoute,
     recentPlaces,
+    clearRecent,
     requestLocation,
     selectDestination,
     selectOrigin,
@@ -791,6 +792,7 @@ export default function HomeScreen() {
         onClose={() => setHistoryOpen(false)}
         places={recentPlaces}
         onSelect={(place) => selectDestination(place)}
+        onClear={clearRecent}
       />
 
       <SearchSheet

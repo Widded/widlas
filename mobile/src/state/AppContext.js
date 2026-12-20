@@ -10,7 +10,8 @@ import {
   savePlace,
   removeSavedPlace,
   loadRecentPlaces,
-  addRecentPlace
+  addRecentPlace,
+  clearRecentPlaces
 } from '../lib/storage';
 import { colors, radius } from '../theme';
 
@@ -283,6 +284,11 @@ export function AppProvider({ children }) {
     setSavedPlaces(next);
   }, []);
 
+  const clearRecent = useCallback(async () => {
+    const next = await clearRecentPlaces();
+    setRecentPlaces(next);
+  }, []);
+
   // Paylaşılan link ile açılma (?to=lat,lon&tn=Ad)
   useEffect(() => {
     const handleUrl = (url) => {
@@ -331,6 +337,7 @@ export function AppProvider({ children }) {
     clearRoute,
     saveDestination,
     removeSaved,
+    clearRecent,
     setSelectedIdx,
     planRoute,
     setRoutes,
@@ -356,6 +363,7 @@ export function AppProvider({ children }) {
     clearRoute,
     saveDestination,
     removeSaved,
+    clearRecent,
     planRoute
   ]);
 

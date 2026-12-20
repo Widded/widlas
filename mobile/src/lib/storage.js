@@ -28,6 +28,7 @@ export const savePlace = async (place) => {
   const entry = {
     id: `saved_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     name: place.name || 'Kaydedilen Konum',
+    detail: place.detail || place.subtitle || '',
     lat: place.lat,
     lon: place.lon
   };
@@ -67,6 +68,7 @@ export const addRecentPlace = async (place) => {
 
   const entry = {
     name: place.name || 'Seçilen konum',
+    detail: place.detail || place.subtitle || '',
     lat: place.lat,
     lon: place.lon
   };
@@ -79,4 +81,13 @@ export const addRecentPlace = async (place) => {
     // depolama kapalıysa sessizce devam et
   }
   return next;
+};
+
+export const clearRecentPlaces = async () => {
+  try {
+    await AsyncStorage.removeItem(RECENT_KEY);
+  } catch {
+    // depolama kapalıysa sessizce devam et
+  }
+  return [];
 };
