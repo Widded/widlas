@@ -19,6 +19,7 @@ import {
   ChevronRight,
   ArrowUpDown,
   Bookmark,
+  LocateFixed,
   Route as RouteIcon
 } from 'lucide-react-native';
 
@@ -35,9 +36,6 @@ import HeadingCone from '../components/HeadingCone';
 import { OfflineBanner } from '../components/StateViews';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { colors } from '../theme';
-
-const ACCENT = '#FF6B6B';
-const LIVE_GREEN = '#22C55E';
 
 const distanceMeters = (lat1, lon1, lat2, lon2) => {
   const R = 6371000;
@@ -75,6 +73,11 @@ const pointAlongGeometry = (geometry, fraction = 0.5) => {
 const ROUTE_TEXT = '#E6ECE9';
 const ROUTE_MINT = '#5EEAD4';
 const ROUTE_DEST = '#F43F5E';
+const BG = '#0F1413';
+const TEXT = ROUTE_TEXT;
+const SUB = '#BCC9C6';
+const MUTED = '#8C9D9D';
+const MINT = ROUTE_MINT;
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -457,10 +460,13 @@ export default function HomeScreen() {
             />
             <Marker
               coordinate={{ latitude: liveLocation.lat, longitude: liveLocation.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
             >
-              <View style={styles.userPuck}>
-                <View style={styles.userPuckInner} />
+              <View style={styles.userHalo}>
+                <View style={styles.userRing}>
+                  <View style={styles.userDotCore} />
+                </View>
               </View>
             </Marker>
           </>
@@ -507,9 +513,7 @@ export default function HomeScreen() {
                 router.push({ pathname: '/live', params: { stopId: stop.id } })
               }
             >
-              <View style={[styles.stopDot, idx === 0 && styles.stopDotNearest]}>
-                <View style={styles.stopDotInner} />
-              </View>
+              <View style={[styles.stopDot, idx === 0 && styles.stopDotNearest]} />
             </Marker>
           ))}
       </MapView>
@@ -567,33 +571,34 @@ export default function HomeScreen() {
             </View>
           </View>
         ) : (
-          <View style={styles.searchRow}>
-            <Pressable
-              style={({ pressed }) => [styles.searchPill, pressed && styles.pressed]}
-              onPress={() => openSearch('to')}
-              accessibilityRole="button"
-              accessibilityLabel="Nereye gitmek istiyorsun? Arama yap"
-            >
-              <View style={styles.searchDot} />
-              <Text
-                style={[styles.searchText, !toLocation?.name && styles.searchPlaceholder]}
-                numberOfLines={1}
+          <>
+            <Text style={styles.homeBreadcrumb}>Nerede? Harita</Text>
+            <View style={styles.searchPill}>
+              <Pressable
+                style={({ pressed }) => [styles.searchMain, pressed && styles.pressed]}
+                onPress={() => openSearch('to')}
+                accessibilityRole="button"
+                accessibilityLabel="Nereye gitmek istiyorsun? Arama yap"
               >
-                {toLocation?.name || 'Nereye gitmek istiyorsun?'}
-              </Text>
-              <View style={styles.searchIconWrap}>
-                <Search size={17} color={colors.text} />
-              </View>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.historyBtn, pressed && styles.pressed]}
-              onPress={() => setHistoryOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Son aramalar"
-            >
-              <History size={21} color={colors.text} />
-            </Pressable>
-          </View>
+                <Search size={18} color={SUB} />
+                <Text
+                  style={[styles.searchText, !toLocation?.name && styles.searchPlaceholder]}
+                  numberOfLines={1}
+                >
+                  {toLocation?.name || 'Nereye gitmek istiyorsun?'}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.searchHistoryBtn, pressed && styles.pressed]}
+                onPress={() => setHistoryOpen(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Son aramalar"
+              >
+                <History size={20} color={TEXT} />
+              </Pressable>
+            </View>
+          </>
         )}
 
         {pickTarget && (
@@ -615,96 +620,6 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         )}
-
-        {!routes && !noRoutes && !loadingRoute && !pickTarget && nearbyStop && (
-          <Pressable
-            style={({ pressed }) => [styles.nearbyCard, pressed && styles.pressed]}
-            onPress={() =>
-              router.push({ pathname: '/live', params: { stopId: nearbyStop.stop.id } })
-            }
-            accessibilityRole="button"
-            accessibilityLabel={`Yakındaki durak ${nearbyStop.stop.name}, ${Math.round(
-              nearbyStop.distance
-            )} metre. Canlı seferleri gör`}
-          >
-            <View style={styles.nearbyTop}>
-              <View style={styles.nearbyIcon}>
-                <MapPin size={18} color="#93C5FD" />
-              </View>
-              <View style={styles.nearbyMain}>
-                <View style={styles.nearbyEyebrowRow}>
-                  <Text style={styles.nearbyEyebrow}>YAKINDAKİ DURAK</Text>
-                  {nearbyEta.length > 0 ? (
-                    <View style={styles.livePill}>
-                      <View style={styles.liveDotIcon} />
-                      <Text style={styles.livePillText}>Canlı</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={styles.nearbyName} numberOfLines={1}>
-                  {nearbyStop.stop.name}
-                </Text>
-                <Text style={styles.nearbySub}>
-                  {Math.round(nearbyStop.distance)} m · ~
-                  {Math.max(1, Math.round(nearbyStop.distance / 70))} dk yürüme
-                </Text>
-              </View>
-              <ChevronRight size={18} color={colors.dim} />
-            </View>
-            {lineBadges.length > 0 ? (
-              <View style={styles.nearbyLines}>
-                {lineBadges.map(({ code, eta }) => {
-                  const lineColor = getLineColor(code);
-                  return (
-                    <View key={code} style={styles.lineChip}>
-                      <View style={[styles.badge, { backgroundColor: lineColor }]}>
-                        <Text style={[styles.badgeText, { color: getLineInk(lineColor) }]}>{code}</Text>
-                      </View>
-                      {eta != null ? (
-                        <Text style={styles.lineChipEta}>{Math.round(eta)} dk</Text>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            ) : null}
-          </Pressable>
-        )}
-
-        {!routes && !noRoutes && !loadingRoute && !pickTarget && !nearbyStop && (
-          <Pressable
-            style={({ pressed }) => [styles.nearbyCard, pressed && styles.pressed]}
-            onPress={async () => {
-              const loc = await requestLocation();
-              if (loc) {
-                mapRef.current?.animateToRegion(
-                  {
-                    latitude: loc.lat,
-                    longitude: loc.lon,
-                    latitudeDelta: 0.02,
-                    longitudeDelta: 0.02
-                  },
-                  500
-                );
-              }
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Konumumu kullan, yakındaki durakları bul"
-          >
-            <View style={styles.nearbyTop}>
-              <View style={styles.nearbyIcon}>
-                <Crosshair size={18} color="#93C5FD" />
-              </View>
-              <View style={styles.nearbyMain}>
-                <Text style={styles.nearbyName}>Yakındaki duraklar</Text>
-                <Text style={styles.nearbySub}>
-                  Konumunu kullanarak en yakın durağı ve canlı saatleri gör
-                </Text>
-              </View>
-              <ChevronRight size={18} color={colors.dim} />
-            </View>
-          </Pressable>
-        )}
       </View>
 
       {(routes || noRoutes || loadingRoute) && (
@@ -720,10 +635,92 @@ export default function HomeScreen() {
 
       {!routes && !noRoutes && !loadingRoute && (
         <>
+          {!pickTarget && nearbyStop && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.nearbyCard,
+                { bottom: insets.bottom + 88 },
+                pressed && styles.pressed
+              ]}
+              onPress={() =>
+                router.push({ pathname: '/live', params: { stopId: nearbyStop.stop.id } })
+              }
+              accessibilityRole="button"
+              accessibilityLabel={`Yakındaki durak ${nearbyStop.stop.name}, ${Math.round(
+                nearbyStop.distance
+              )} metre. Canlı seferleri gör`}
+            >
+              <View style={styles.nearbyTop}>
+                <View style={styles.nearbyLiveDot} />
+                <Text style={styles.nearbyName} numberOfLines={1}>
+                  {nearbyStop.stop.name}
+                </Text>
+                <Text style={styles.nearbyDistance}>{Math.round(nearbyStop.distance)} m</Text>
+                <ChevronRight size={16} color={MUTED} />
+              </View>
+              {lineBadges.length > 0 ? (
+                <View style={styles.nearbyLines}>
+                  {lineBadges.map(({ code, eta }) => {
+                    const lineColor = getLineColor(code);
+                    return (
+                      <View key={code} style={styles.lineChip}>
+                        <View style={[styles.badge, { backgroundColor: lineColor }]}>
+                          <Text style={[styles.badgeText, { color: getLineInk(lineColor) }]}>
+                            {code}
+                          </Text>
+                        </View>
+                        {eta != null ? (
+                          <Text style={styles.lineChipEta}>{Math.round(eta)} dk</Text>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </Pressable>
+          )}
+
+          {!pickTarget && !nearbyStop && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.nearbyCard,
+                { bottom: insets.bottom + 88 },
+                pressed && styles.pressed
+              ]}
+              onPress={async () => {
+                const loc = await requestLocation();
+                if (loc) {
+                  mapRef.current?.animateToRegion(
+                    {
+                      latitude: loc.lat,
+                      longitude: loc.lon,
+                      latitudeDelta: 0.02,
+                      longitudeDelta: 0.02
+                    },
+                    500
+                  );
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Konumumu kullan, yakındaki durakları bul"
+            >
+              <View style={styles.nearbyTop}>
+                <View style={styles.nearbyIcon}>
+                  <Crosshair size={17} color={MINT} />
+                </View>
+                <View style={styles.nearbyMain}>
+                  <Text style={styles.nearbyName}>Yakındaki duraklar</Text>
+                  <Text style={styles.nearbySub}>Konumunu kullanarak en yakın durağı gör</Text>
+                </View>
+                <ChevronRight size={16} color={MUTED} />
+              </View>
+            </Pressable>
+          )}
+
           <Pressable
             style={({ pressed }) => [
               styles.recenterFab,
-              { bottom: insets.bottom + 88 },
+              { bottom: insets.bottom + (nearbyStop && !pickTarget ? 190 : 168) },
               pressed && styles.pressed
             ]}
             onPress={async () => {
@@ -742,7 +739,7 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Konumuma dön"
           >
-            <Crosshair size={20} color={colors.text} />
+            <LocateFixed size={20} color={MINT} />
           </Pressable>
 
           <View style={[styles.dock, { bottom: insets.bottom + 14 }]}>
@@ -758,8 +755,8 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Otobüs Nerede?"
             >
-              <Bus size={19} color={colors.text} />
-              <Text style={styles.dockText} numberOfLines={1}>
+              <Bus size={19} color={MINT} />
+              <Text style={[styles.dockText, styles.dockTextActive]} numberOfLines={1}>
                 Nerede
               </Text>
             </Pressable>
@@ -769,7 +766,7 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Hatlar"
             >
-              <RouteIcon size={19} color={colors.text} />
+              <RouteIcon size={19} color={SUB} />
               <Text style={styles.dockText} numberOfLines={1}>
                 Hatlar
               </Text>
@@ -780,7 +777,7 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Kaydedilen yerler"
             >
-              <Bookmark size={19} color={colors.text} />
+              <Bookmark size={19} color={SUB} />
               <Text style={styles.dockText} numberOfLines={1}>
                 Kayıtlı
               </Text>
@@ -813,45 +810,45 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: BG },
   map: { flex: 1 },
   pressed: { opacity: 0.82 },
   topWrap: { position: 'absolute', left: 14, right: 14, gap: 10 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  homeBreadcrumb: {
+    color: TEXT,
+    fontSize: 16,
+    fontWeight: '800',
+    marginLeft: 4,
+    letterSpacing: -0.2
+  },
   searchPill: {
-    flex: 1,
-    height: 56,
-    borderRadius: 20,
-    backgroundColor: 'rgba(13, 16, 22, 0.95)',
+    height: 54,
+    borderRadius: 999,
+    backgroundColor: 'rgba(20, 27, 26, 0.95)',
     borderWidth: 1,
-    borderColor: colors.border,
-    paddingLeft: 14,
+    borderColor: 'rgba(255,255,255,0.07)',
+    paddingLeft: 16,
     paddingRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6
+  },
+  searchMain: {
+    flex: 1,
+    height: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10
   },
-  historyBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 20,
-    backgroundColor: 'rgba(13, 16, 22, 0.95)',
-    borderWidth: 1,
-    borderColor: colors.border,
+  searchHistoryBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  searchDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: ACCENT },
-  searchText: { flex: 1, color: colors.text, fontSize: 15.5, fontWeight: '700' },
-  searchPlaceholder: { color: colors.muted, fontWeight: '600' },
-  searchIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
+  searchText: { flex: 1, color: TEXT, fontSize: 14.5, fontWeight: '600' },
+  searchPlaceholder: { color: SUB, fontWeight: '600' },
   routesHeader: { gap: 0 },
   routesBreadcrumb: {
     color: '#93A39D',
@@ -946,77 +943,62 @@ const styles = StyleSheet.create({
   },
   pickCancel: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
   nearbyCard: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
     gap: 10,
-    padding: 12,
+    padding: 14,
     borderRadius: 20,
-    backgroundColor: 'rgba(13, 16, 22, 0.95)',
+    backgroundColor: 'rgba(20, 27, 26, 0.96)',
     borderWidth: 1,
-    borderColor: colors.border
+    borderColor: 'rgba(255,255,255,0.07)'
   },
-  nearbyTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  nearbyTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  nearbyLiveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#34D399' },
   nearbyIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
-    backgroundColor: 'rgba(96,165,250,0.12)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(94,234,212,0.12)',
     alignItems: 'center',
     justifyContent: 'center'
   },
   nearbyMain: { flex: 1, minWidth: 0, gap: 2 },
-  nearbyEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  nearbyEyebrow: { color: colors.muted, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.8 },
-  livePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(34,197,94,0.15)'
-  },
-  liveDotIcon: { width: 5, height: 5, borderRadius: 3, backgroundColor: LIVE_GREEN },
-  livePillText: { color: '#86EFAC', fontSize: 9, fontWeight: '800', letterSpacing: 0.4 },
-  nearbyName: { color: colors.text, fontSize: 15.5, fontWeight: '800', lineHeight: 19 },
-  nearbySub: { color: colors.muted, fontSize: 11.5, fontWeight: '500' },
-  nearbyLines: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  nearbyName: { flex: 1, color: TEXT, fontSize: 15, fontWeight: '800', lineHeight: 19 },
+  nearbyDistance: { color: SUB, fontSize: 12.5, fontWeight: '600' },
+  nearbySub: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 2 },
+  nearbyLines: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   lineChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     paddingLeft: 4,
-    paddingRight: 8,
-    paddingVertical: 3,
+    paddingRight: 10,
+    height: 28,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)'
+    backgroundColor: 'rgba(255,255,255,0.05)'
   },
   badge: {
     minWidth: 32,
+    height: 22,
     paddingHorizontal: 7,
-    paddingVertical: 3,
     borderRadius: 7,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  badgeText: { fontSize: 11, fontWeight: '900' },
-  lineChipEta: { color: colors.text, fontSize: 11.5, fontWeight: '800' },
+  badgeText: { fontSize: 11, fontWeight: '800' },
+  lineChipEta: { color: TEXT, fontSize: 12, fontWeight: '700' },
   recenterFab: {
     position: 'absolute',
     right: 14,
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: 'rgba(13, 16, 22, 0.95)',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(20, 27, 26, 0.96)',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 6
+    justifyContent: 'center'
   },
   dock: {
     position: 'absolute',
@@ -1028,42 +1010,41 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    borderRadius: 22,
-    backgroundColor: 'rgba(13, 16, 22, 0.96)',
+    borderRadius: 24,
+    backgroundColor: 'rgba(20, 27, 26, 0.97)',
     borderWidth: 1,
-    borderColor: colors.border,
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8
+    borderColor: 'rgba(255,255,255,0.07)'
   },
   dockItem: {
     flex: 1,
     height: 54,
-    borderRadius: 16,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3
   },
-  dockItemPressed: { backgroundColor: 'rgba(255,255,255,0.08)' },
-  dockText: { color: colors.text, fontSize: 10.5, fontWeight: '700' },
-  userPuck: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(96,165,250,0.22)',
+  dockItemPressed: { backgroundColor: 'rgba(255,255,255,0.06)' },
+  dockText: { color: SUB, fontSize: 10.5, fontWeight: '700' },
+  dockTextActive: { color: MINT },
+  userHalo: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: 'rgba(94,234,212,0.16)',
     alignItems: 'center',
     justifyContent: 'center'
   },
-  userPuckInner: {
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-    backgroundColor: colors.white,
-    borderWidth: 2,
-    borderColor: colors.surface
+  userRing: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15,20,19,0.9)',
+    borderWidth: 3,
+    borderColor: MINT,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
+  userDotCore: { width: 9, height: 9, borderRadius: 5, backgroundColor: MINT },
   pin: {
     width: 18,
     height: 18,
@@ -1075,25 +1056,22 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: 'rgba(255,107,107,0.22)',
+    backgroundColor: 'rgba(244,63,94,0.22)',
     borderWidth: 2,
-    borderColor: ACCENT,
+    borderColor: ROUTE_DEST,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  destPinInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: ACCENT },
+  destPinInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: ROUTE_DEST },
   stopDot: {
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: 'rgba(17, 21, 27, 0.92)',
+    backgroundColor: 'rgba(15, 20, 19, 0.55)',
     borderWidth: 2,
-    borderColor: '#9AA3AF',
-    alignItems: 'center',
-    justifyContent: 'center'
+    borderColor: '#E6ECE9'
   },
-  stopDotNearest: { width: 20, height: 20, borderRadius: 10, borderColor: '#2DD4BF' },
-  stopDotInner: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.white },
+  stopDotNearest: { width: 18, height: 18, borderRadius: 9, borderColor: '#FFFFFF' },
   originDot: {
     width: 22,
     height: 22,
