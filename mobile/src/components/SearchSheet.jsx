@@ -12,9 +12,9 @@ import {
   View
 } from 'react-native';
 import {
-  ArrowUpDown,
   Bookmark,
   Bus,
+  ChevronDown,
   ChevronRight,
   Crosshair,
   GraduationCap,
@@ -62,13 +62,14 @@ export default function SearchSheet({
   onPickOnMap,
   canClose = true
 }) {
-  const { liveLocation, savedPlaces, fromLocation, toLocation, swapLocations } = useApp();
+  const { liveLocation, savedPlaces, fromLocation } = useApp();
   const insets = useSafeAreaInsets();
 
   const [target, setTarget] = useState(initialTarget);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
+  const [showSaved, setShowSaved] = useState(false);
 
   const inputRef = useRef(null);
   const requestIdRef = useRef(0);
@@ -80,6 +81,7 @@ export default function SearchSheet({
     setQuery('');
     setResults([]);
     setSearching(false);
+    setShowSaved(false);
     const timer = setTimeout(() => inputRef.current?.focus(), 260);
     return () => clearTimeout(timer);
   }, [visible, initialTarget]);
@@ -148,43 +150,11 @@ export default function SearchSheet({
   const showNoResults =
     hasQuery && !searching && results.length === 0 && lineMatches.length === 0;
 
-  const activateTarget = (key) => {
-    if (target !== key) {
-      setTarget(key);
-      setQuery('');
-    }
+  const toggleTarget = () => {
+    setTarget((prev) => (prev === 'to' ? 'from' : 'to'));
+    setQuery('');
     setTimeout(() => inputRef.current?.focus(), 50);
   };
-
-  const renderInput = (placeholder) => (
-    <View style={styles.inputRow}>
-      <TextInput
-        ref={inputRef}
-        style={styles.input}
-        value={query}
-        onChangeText={setQuery}
-        placeholder={placeholder}
-        placeholderTextColor={SUB}
-        autoCorrect={false}
-        autoCapitalize="none"
-        returnKeyType="search"
-        selectionColor={MINT}
-        accessibilityLabel="Arama"
-      />
-      {searching ? <ActivityIndicator size="small" color={MUTED} /> : null}
-      {query.length > 0 ? (
-        <Pressable
-          onPress={() => setQuery('')}
-          hitSlop={8}
-          style={styles.clearBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Aramayı temizle"
-        >
-          <X size={14} color={MUTED} />
-        </Pressable>
-      ) : null}
-    </View>
-  );
 
   return (
     <View style={styles.root}>
@@ -223,52 +193,53 @@ export default function SearchSheet({
             </Pressable>
           </View>
 
-          <View style={styles.targetCard}>
-            <View style={styles.targetRows}>
-              <Pressable
-                style={styles.targetItem}
-                onPress={() => activateTarget('from')}
-                accessibilityRole="button"
-                accessibilityLabel="Kalkış noktası"
-              >
-                <View style={[styles.targetDot, { backgroundColor: GREEN }]} />
-                {target === 'from' ? (
-                  renderInput('Kalkış yeri, durak veya adres ara')
-                ) : (
-                  <Text style={styles.targetText} numberOfLines={1}>
-                    {fromLocation?.name || 'Mevcut Konumum'}
-                  </Text>
-                )}
-              </Pressable>
-              <View style={styles.targetConnector} />
-              <Pressable
-                style={styles.targetItem}
-                onPress={() => activateTarget('to')}
-                accessibilityRole="button"
-                accessibilityLabel="Varış noktası"
-              >
-                <View style={[styles.targetDot, { backgroundColor: MINT }]} />
-                {target === 'to' ? (
-                  renderInput('Durak, yer veya hat ara')
-                ) : (
-                  <Text
-                    style={[styles.targetText, !toLocation?.name && styles.targetPlaceholder]}
-                    numberOfLines={1}
-                  >
-                    {toLocation?.name || 'Durak, yer veya hat ara'}
-                  </Text>
-                )}
-              </Pressable>
-            </View>
+          <View style={styles.originRow}>
+            <View style={styles.originDot} />
+            <Text style={styles.originLabel}>Kalkış:</Text>
+            <Text style={styles.originName} numberOfLines={1}>
+              {fromLocation?.name || 'Mevcut Konumum'}
+            </Text>
             <Pressable
-              style={({ pressed }) => [styles.swapBtn, pressed && styles.pressed]}
-              onPress={() => swapLocations?.()}
-              hitSlop={6}
+              style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
+              onPress={toggleTarget}
+              hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Kalkış ve varışı değiştir"
+              accessibilityLabel={target === 'to' ? 'Kalkışı değiştir' : 'Varışı değiştir'}
             >
-              <ArrowUpDown size={16} color={TEXT} />
+              <Text style={styles.changeText}>{target === 'to' ? 'Değiştir' : 'Vazgeç'}</Text>
+              {target === 'to' ? <ChevronDown size={14} color={MINT} /> : null}
             </Pressable>
+          </View>
+
+          <View style={styles.inputPill}>
+            <Search size={17} color={MUTED} />
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              value={query}
+              onChangeText={setQuery}
+              placeholder={
+                target === 'from' ? 'Kalkış yeri, durak veya adres ara' : 'Durak, yer veya hat ara'
+              }
+              placeholderTextColor={SUB}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              selectionColor={MINT}
+              accessibilityLabel="Arama"
+            />
+            {searching ? <ActivityIndicator size="small" color={MUTED} /> : null}
+            {query.length > 0 ? (
+              <Pressable
+                onPress={() => setQuery('')}
+                hitSlop={8}
+                style={styles.clearBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Aramayı temizle"
+              >
+                <X size={14} color={MUTED} />
+              </Pressable>
+            ) : null}
           </View>
 
           <ScrollView
@@ -358,79 +329,94 @@ export default function SearchSheet({
 
             {!hasQuery ? (
               <>
-                {(onUseMyLocation || onPickOnMap) && (
-                  <View style={styles.quickRow}>
-                    {onUseMyLocation && (
-                      <Pressable
-                        style={({ pressed }) => [styles.quickPill, pressed && styles.pressed]}
-                        onPress={() => {
-                          close();
-                          onUseMyLocation(target);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel="Konumumu kullan"
-                      >
-                        <Crosshair size={15} color={MINT} />
-                        <Text style={styles.quickPillText} numberOfLines={1}>
-                          Konumum
-                        </Text>
-                      </Pressable>
-                    )}
-                    {onPickOnMap && (
-                      <Pressable
-                        style={({ pressed }) => [styles.quickPill, pressed && styles.pressed]}
-                        onPress={() => {
-                          close();
-                          onPickOnMap(target);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel="Haritadan seç"
-                      >
-                        <MapPin size={15} color={MINT} />
-                        <Text style={styles.quickPillText} numberOfLines={1}>
-                          Haritadan seç
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
-                )}
+                <View style={styles.quickRow}>
+                  {onUseMyLocation && (
+                    <Pressable
+                      style={({ pressed }) => [styles.quickPill, pressed && styles.pressed]}
+                      onPress={() => {
+                        close();
+                        onUseMyLocation(target);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Konumumu kullan"
+                    >
+                      <Crosshair size={15} color={MINT} />
+                      <Text style={styles.quickPillText} numberOfLines={1}>
+                        Konumum
+                      </Text>
+                    </Pressable>
+                  )}
+                  {onPickOnMap && (
+                    <Pressable
+                      style={({ pressed }) => [styles.quickPill, pressed && styles.pressed]}
+                      onPress={() => {
+                        close();
+                        onPickOnMap(target);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Haritadan seç"
+                    >
+                      <MapPin size={15} color={MINT} />
+                      <Text style={styles.quickPillText} numberOfLines={1}>
+                        Haritadan Seç
+                      </Text>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.quickPill,
+                      showSaved && styles.quickPillActive,
+                      pressed && styles.pressed
+                    ]}
+                    onPress={() => setShowSaved((v) => !v)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Kaydedilen yerleri göster"
+                  >
+                    <Bookmark size={15} color={MINT} />
+                    <Text style={styles.quickPillText} numberOfLines={1}>
+                      Kaydedilenler
+                    </Text>
+                  </Pressable>
+                </View>
 
-                {savedPlaces.length > 0 && (
+                {showSaved ? (
                   <Section title="KAYDEDİLENLER">
-                    {savedPlaces.slice(0, 6).map((place, idx) => (
-                      <Row
-                        key={`saved_${idx}_${place.name}`}
-                        onPress={() => pick(place)}
-                        icon={
-                          <View style={styles.rowIcon}>
-                            <Bookmark size={16} color={MINT} />
-                          </View>
-                        }
-                        title={place.name}
-                        subtitle={place.detail || ''}
-                      />
-                    ))}
+                    {savedPlaces.length > 0 ? (
+                      savedPlaces.slice(0, 6).map((place, idx) => (
+                        <Row
+                          key={`saved_${idx}_${place.name}`}
+                          onPress={() => pick(place)}
+                          icon={
+                            <View style={styles.rowIcon}>
+                              <Bookmark size={16} color={MINT} />
+                            </View>
+                          }
+                          title={place.name}
+                          subtitle={place.detail || ''}
+                        />
+                      ))
+                    ) : (
+                      <Text style={styles.savedEmpty}>Henüz kaydedilmiş yer yok.</Text>
+                    )}
                   </Section>
-                )}
+                ) : null}
 
-                <Section title="POPÜLER NOKTALAR">
-                  {POPULAR_PLACES.map((place) => {
-                    const Icon = POPULAR_ICONS[place.id] || MapPin;
-                    return (
-                      <Row
-                        key={place.id}
-                        onPress={() => pick(place)}
-                        icon={
-                          <View style={styles.rowIcon}>
-                            <Icon size={17} color={MINT} />
-                          </View>
-                        }
-                        title={place.name}
-                        subtitle={place.subtitle}
-                      />
-                    );
-                  })}
-                </Section>
+                {POPULAR_PLACES.map((place) => {
+                  const Icon = POPULAR_ICONS[place.id] || MapPin;
+                  return (
+                    <Row
+                      key={place.id}
+                      onPress={() => pick(place)}
+                      icon={
+                        <View style={styles.rowIcon}>
+                          <Icon size={17} color={MINT} />
+                        </View>
+                      }
+                      title={place.name}
+                      subtitle={place.subtitle}
+                    />
+                  );
+                })}
               </>
             ) : null}
           </ScrollView>
@@ -444,7 +430,7 @@ function Section({ title, children }) {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
-      <View style={styles.sectionBody}>{children}</View>
+      <View>{children}</View>
     </View>
   );
 }
@@ -506,7 +492,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 12
+    marginBottom: 10
   },
   title: { flex: 1, color: TEXT, fontSize: 21, fontWeight: '800', letterSpacing: -0.3 },
   closeBtn: {
@@ -517,33 +503,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  targetCard: {
+  originRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     backgroundColor: CARD,
-    borderRadius: 18,
-    padding: 12,
-    marginBottom: 12
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10
   },
-  targetRows: { flex: 1, minWidth: 0 },
-  targetItem: {
+  originDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: GREEN },
+  originLabel: { color: MUTED, fontSize: 13, fontWeight: '600' },
+  originName: { flex: 1, color: TEXT, fontSize: 14, fontWeight: '800' },
+  changeBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingVertical: 2 },
+  changeText: { color: MINT, fontSize: 12.5, fontWeight: '700' },
+  inputPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 8,
-    minHeight: 36
+    height: 50,
+    borderRadius: 999,
+    backgroundColor: INNER,
+    paddingLeft: 16,
+    paddingRight: 10,
+    marginBottom: 12
   },
-  targetDot: { width: 9, height: 9, borderRadius: 5 },
-  targetConnector: {
-    width: 1,
-    height: 10,
-    marginLeft: 4,
-    backgroundColor: 'rgba(255,255,255,0.18)'
-  },
-  targetText: { flex: 1, color: TEXT, fontSize: 14.5, fontWeight: '700' },
-  targetPlaceholder: { color: SUB, fontWeight: '600' },
-  inputRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 },
   input: {
     flex: 1,
     color: TEXT,
@@ -553,22 +538,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0
   },
   clearBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.07)'
   },
-  swapBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  quickRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+  quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
   quickPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -580,12 +557,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.06)'
   },
+  quickPillActive: { borderColor: 'rgba(94,234,212,0.45)' },
   quickPillText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
   scroll: { flexShrink: 1 },
   scrollContent: { paddingBottom: 8 },
   skeletonWrap: { marginBottom: 12, gap: 8 },
-  section: { marginBottom: 16 },
-  sectionBody: {},
+  section: { marginBottom: 8 },
   sectionTitle: {
     color: MUTED,
     fontSize: 10.5,
@@ -623,6 +600,7 @@ const styles = StyleSheet.create({
   lineBadgeText: { fontSize: 12.5, fontWeight: '800' },
   rowTitle: { color: TEXT, fontSize: 15, fontWeight: '700', lineHeight: 19 },
   rowSub: { color: MUTED, fontSize: 12.5, fontWeight: '500', marginTop: 2 },
+  savedEmpty: { color: MUTED, fontSize: 12.5, paddingVertical: 10, paddingHorizontal: 2 },
   empty: { alignItems: 'center', paddingTop: 20, paddingBottom: 24, paddingHorizontal: 8 },
   emptyIcon: {
     width: 50,
