@@ -19,7 +19,6 @@ import {
   Bus,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   LocateFixed,
   RefreshCw
 } from 'lucide-react-native';
@@ -174,7 +173,7 @@ export default function LineDetailScreen() {
   );
   const compactHeight = Math.min(
     expandedHeight,
-    154 + Math.max(insets.bottom, 8)
+    186 + Math.max(insets.bottom, 10)
   );
   const maxOffset = Math.max(0, expandedHeight - compactHeight);
 
@@ -627,49 +626,7 @@ export default function LineDetailScreen() {
           </View>
         </View>
 
-        {compact ? (
-          <View {...panResponder.panHandlers}>
-            <Pressable
-              style={({ pressed }) => [styles.compactCard, pressed && styles.stopRowPressed]}
-              onPress={() => animateSheet(false)}
-              accessibilityRole="button"
-              accessibilityLabel="Tüm durakları göster"
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={styles.compactStatusRow}>
-                  <View
-                    style={[
-                      styles.statusDot,
-                      error && updatedAt == null && styles.statusDotWarn
-                    ]}
-                  />
-                  <Text style={styles.compactActive}>{mapBuses.length} aktif araç</Text>
-                  {updatedAt ? (
-                    <Text style={styles.compactTime}>· {fmtTime(updatedAt)}</Text>
-                  ) : null}
-                </View>
-                <Text style={styles.compactNearest} numberOfLines={1}>
-                  {nearest
-                    ? `En yakın: ${nearest.stop.name} · ${fmtDist(nearest.distance)}${
-                        nearestArrival
-                          ? ` · ${Math.max(
-                              1,
-                              Math.round(Number(nearestArrival.eta) || 0)
-                            )} dk`
-                          : ''
-                      }`
-                    : `${destOf(dir?.headSign)} Yönü · ${stopsCount} durak`}
-                </Text>
-              </View>
-              <View style={styles.compactExpand}>
-                <Text style={styles.compactExpandText}>Duraklar</Text>
-                <ChevronUp size={16} color={MINT_BRIGHT} />
-              </View>
-            </Pressable>
-          </View>
-        ) : (
-          <>
-            {line.directions?.length > 1 && (
+        {line.directions?.length > 1 && (
           <View style={styles.dirSwitch}>
             {line.directions.map((d, idx) => {
               const active = dirIdx === idx;
@@ -722,6 +679,8 @@ export default function LineDetailScreen() {
           <Text style={styles.inlineError}>{error}</Text>
         ) : null}
 
+        {!compact ? (
+          <>
         <View style={styles.stopsHead}>
           <Text style={styles.stopsHeadTitle}>GÜZERGAH DURAKLARI</Text>
         </View>
@@ -842,7 +801,7 @@ export default function LineDetailScreen() {
           )}
         </ScrollView>
           </>
-        )}
+        ) : null}
       </Animated.View>
     </View>
   );
@@ -1078,25 +1037,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingVertical: 4
   },
-
-  compactCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 2,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: CARD_BORDER,
-    backgroundColor: CARD
-  },
-  compactStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  compactActive: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
-  compactTime: { color: SUBTLE, fontSize: 12, fontWeight: '500' },
-  compactNearest: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 4 },
-  compactExpand: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  compactExpandText: { color: MINT_BRIGHT, fontSize: 12, fontWeight: '700' },
 
   stopsHead: {
     flexDirection: 'row',
