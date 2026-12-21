@@ -3,14 +3,13 @@ import {
   ActivityIndicator,
   Modal,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View
 } from 'react-native';
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import {
@@ -18,6 +17,7 @@ import {
   Bus,
   RefreshCw,
   ArrowLeftRight,
+  ChevronLeft,
   ChevronRight,
   LocateFixed,
   X,
@@ -27,7 +27,7 @@ import {
 } from 'lucide-react-native';
 
 import ScreenHeader from '../components/ScreenHeader';
-import { OfflineBanner, ErrorState, SkeletonList } from '../components/StateViews';
+import { OfflineBanner } from '../components/StateViews';
 import HeadingCone from '../components/HeadingCone';
 import useNetworkStatus from '../hooks/useNetworkStatus';
 import { etusLines, allStopsDB } from '../data/db';
@@ -44,6 +44,13 @@ import { colors } from '../theme';
 
 const LIVE_GREEN = '#22C55E';
 const SUGGESTED_CODES = ['5B', '1A', '3A', '7A'];
+const BG = '#0F1413';
+const CARD = '#1B2120';
+const INNER = '#222726';
+const TEXT = '#E6ECE9';
+const MUTED = '#8C9D9D';
+const MINT_BRIGHT = '#5EEAD4';
+const CARD_BORDER = 'rgba(255,255,255,0.06)';
 
 const normalize = (s) =>
   String(s || '')
@@ -71,6 +78,28 @@ const fmtTime = (ts) =>
     minute: '2-digit',
     second: '2-digit'
   });
+
+const pointAlongPath = (path, fraction = 0.5) => {
+  if (!Array.isArray(path) || path.length < 2) return null;
+  const cumulative = [0];
+  for (let i = 1; i < path.length; i += 1) {
+    const [lat1, lon1] = path[i - 1];
+    const [lat2, lon2] = path[i];
+    if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
+    cumulative.push(cumulative[i - 1] + haversineMeters(lat1, lon1, lat2, lon2));
+  }
+  const total = cumulative[cumulative.length - 1];
+  if (total < 1) return null;
+  const target = total * fraction;
+  let segment = 1;
+  while (segment < cumulative.length && cumulative[segment] < target) segment += 1;
+  if (segment >= path.length) segment = path.length - 1;
+  const segmentLength = Math.max(1, cumulative[segment] - cumulative[segment - 1]);
+  const t = (target - cumulative[segment - 1]) / segmentLength;
+  const [lat1, lon1] = path[segment - 1];
+  const [lat2, lon2] = path[segment];
+  return { lat: lat1 + (lat2 - lat1) * t, lon: lon1 + (lon2 - lon1) * t };
+};
 
 const coord = (value) =>
   value === null || value === undefined || value === '' ? NaN : Number(value);
@@ -129,6 +158,7 @@ const nearestStopOnDirection = (dir, pos) => {
 
 export default function LiveMapScreen() {
   const params = useLocalSearchParams();
+  const router = useRouter();
   const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { liveLocation, requestLocation } = useApp();
@@ -149,6 +179,7 @@ export default function LiveMapScreen() {
   const [updatedAt, setUpdatedAt] = useState(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapDelta, setMapDelta] = useState(0.06);
+  const [sheetHeight, setSheetHeight] = useState(320);
   const [focusedBusKey, setFocusedBusKey] = useState(null);
   const offline = useNetworkStatus();
   const mapRef = useRef(null);
@@ -180,8 +211,6 @@ export default function LiveMapScreen() {
   );
   const mapBuses = activeInfo?.rawBuses || [];
   const upcoming = activeInfo?.buses || [];
-  const nextBus = upcoming[0] || null;
-  const secondBus = upcoming[1] || null;
   const activeStop = activeInfo?.stop || null;
 
   const filteredLines = useMemo(() => {
@@ -329,10 +358,15 @@ export default function LiveMapScreen() {
   const fitPath = useCallback(() => {
     if (!mapReady || !mapRef.current || pathCoords.length < 2) return;
     mapRef.current.fitToCoordinates(pathCoords, {
-      edgePadding: { top: 36, right: 36, bottom: 36, left: 36 },
+      edgePadding: {
+        top: insets.top + 82,
+        right: 30,
+        bottom: sheetHeight + 24,
+        left: 30
+      },
       animated: true
     });
-  }, [mapReady, pathCoords]);
+  }, [mapReady, pathCoords, insets.top, sheetHeight]);
 
   useEffect(() => {
     fitPath();
@@ -551,15 +585,21 @@ export default function LiveMapScreen() {
     );
   }
 
-  const mapStatusText =
-    loading && updatedAt == null
-      ? 'Araçlar aranıyor…'
-      : mapBuses.length > 0
-        ? `${mapBuses.length} araç canlı`
-        : updatedAt
-          ? 'Canlı araç yok'
-          : 'Bağlanıyor…';
-  const mapDotColor = mapBuses.length > 0 ? LIVE_GREEN : offline || error ? '#FBBF24' : colors.dim;
+  const mapStops = (mapDir?.stopIds || [])
+    .map((id) => allStopsDB[id])
+    .filter((s) => s && Number.isFinite(s.lat) && Number.isFinite(s.lon));
+  const selectedStopId = activeStop?.id != null ? String(activeStop.id) : null;
+  const selectedStopName = activeStop?.name ? normalize(activeStop.name) : '';
+  const labelPoint = pointAlongPath(mapDir?.path || [], 0.5);
+  const showLocationPrompt = !liveLocation && !chosenStopId;
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const resetLine = () => {
+    setFocusedBusKey(null);
+    setChosenStopId(null);
+    setStopPickerOpen(false);
+    setStopQuery('');
+    setCode(null);
+  };
 
   const focusBus = (bus, key) => {
     const lat = coord(bus.lat);
@@ -579,195 +619,6 @@ export default function LiveMapScreen() {
 
   return (
     <View style={styles.root}>
-      <ScreenHeader
-        title={`${line.code} · Canlı`}
-        subtitle="ARAÇ KONUMLARI · KENTKART"
-        right={
-          <Pressable
-            style={({ pressed }) => [styles.changeBtn, pressed && styles.pressed]}
-            onPress={() => {
-              setFocusedBusKey(null);
-              setChosenStopId(null);
-              setStopPickerOpen(false);
-              setStopQuery('');
-              setCode(null);
-            }}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel="Hat değiştir"
-          >
-            <Text style={styles.changeBtnText}>Hat değiştir</Text>
-          </Pressable>
-        }
-      />
-
-      {offline ? (
-        <View style={styles.offlineWrap}>
-          <OfflineBanner text="Çevrimdışısın — canlı araçlar güncellenmiyor." />
-        </View>
-      ) : null}
-
-      {!liveLocation && !chosenStopId ? (
-        <View style={styles.locationCard}>
-          <View style={styles.contextRow}>
-            <View style={[styles.contextIcon, styles.contextIconWait]}>
-              <Crosshair size={19} color="#93C5FD" />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.contextEyebrow}>DURAĞINA KAÇ DAKİKADA?</Text>
-              <Text style={styles.contextTitle}>Konumunu kullan veya durak seç</Text>
-              <Text style={styles.contextSub}>
-                {line.code} hattının seçtiğin durağa kaç dakikada geleceğini görmek için konumunu
-                aç ya da listeden bir durak seç.
-              </Text>
-            </View>
-          </View>
-          <View style={styles.locationBtnRow}>
-            <Pressable
-              onPress={() => requestLocation()}
-              style={({ pressed }) => [styles.contextBtn, styles.locationBtnFlex, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Konumumu kullan"
-            >
-              <Crosshair size={15} color={colors.bg} />
-              <Text style={styles.contextBtnText}>Konumumu Kullan</Text>
-            </Pressable>
-            <Pressable
-              onPress={openStopPicker}
-              style={({ pressed }) => [styles.contextBtnOutline, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Durak seç"
-            >
-              <MapPin size={15} color={colors.text} />
-              <Text style={styles.contextBtnOutlineText}>Durak Seç</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : activeInfo && activeStop ? (
-        <View style={styles.heroCard}>
-          <View style={styles.heroTop}>
-            <View style={[styles.badgeLg, { backgroundColor: color }]}>
-              <Text style={[styles.badgeLgText, { color: inkColor }]}>{line.code}</Text>
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.heroDest} numberOfLines={1}>
-                {destOf(activeInfo.dirData?.headSign) || dirDest}
-              </Text>
-              <Text style={styles.heroStop} numberOfLines={1}>
-                {nextBus ? `${nextBus.stopsLeft} durak ötede` : 'Varış süresi'}
-              </Text>
-            </View>
-            <View style={styles.heroEtaBox}>
-              {nextBus ? (
-                <>
-                  <Text style={styles.heroEtaNum}>{nextBus.eta}</Text>
-                  <Text style={styles.heroEtaUnit}>dk</Text>
-                </>
-              ) : loading && !updatedAt ? (
-                <ActivityIndicator size="small" color={colors.muted} />
-              ) : (
-                <Text style={styles.heroEtaNone}>—</Text>
-              )}
-            </View>
-          </View>
-
-          <Pressable
-            style={({ pressed }) => [styles.stopButton, pressed && styles.rowPressed]}
-            onPress={openStopPicker}
-            accessibilityRole="button"
-            accessibilityLabel={`Durak değiştir. Şu anki durak ${activeStop.name}`}
-          >
-            <View style={styles.stopButtonIcon}>
-              <MapPin size={15} color="#93C5FD" />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.stopButtonLabel}>
-                {activeInfo.chosen ? 'SEÇİLİ DURAK' : 'KONUMUNA EN YAKIN DURAK'}
-              </Text>
-              <Text style={styles.stopButtonName} numberOfLines={1}>
-                {activeStop.name}
-                {activeInfo.distance != null ? ` · ${fmtDist(activeInfo.distance)}` : ''}
-              </Text>
-            </View>
-            <Text style={styles.stopButtonAction}>Değiştir</Text>
-            <ChevronRight size={16} color={colors.muted} />
-          </Pressable>
-
-          <Text style={styles.heroMeta} numberOfLines={2}>
-            {nextBus
-              ? `${nextBus.plate ? `${nextBus.plate} · ` : ''}${
-                  secondBus ? `Sonraki araç ${secondBus.eta} dk` : 'Başka yaklaşan araç yok'
-                }`
-              : loading
-                ? 'Durağa varış süresi hesaplanıyor…'
-                : updatedAt
-                  ? 'Bu durağa yaklaşan canlı araç görünmüyor.'
-                  : 'Bağlanıyor…'}
-          </Text>
-        </View>
-      ) : (
-        <View style={styles.heroCard}>
-          <View style={styles.heroTop}>
-            <View style={[styles.badgeLg, { backgroundColor: color }]}>
-              <Text style={[styles.badgeLgText, { color: inkColor }]}>{line.code}</Text>
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.heroDest} numberOfLines={1}>
-                {dirDest}
-              </Text>
-              <Text style={styles.heroStop} numberOfLines={1}>
-                {error ? 'Canlı veriye ulaşılamadı' : 'Durağa varış hesaplanıyor…'}
-              </Text>
-            </View>
-            {loading ? <ActivityIndicator size="small" color={colors.muted} /> : null}
-          </View>
-        </View>
-      )}
-
-      {tabs.length > 1 && (
-        <View style={styles.dirRow} accessibilityRole="tablist">
-          {tabs.map(({ idx, dirData, result }) => {
-            const active = dirIdx === idx;
-            const dest = destOf(dirData?.headSign) || `Yön ${idx + 1}`;
-            const eta = result?.buses?.[0]?.eta;
-            return (
-              <Pressable
-                key={`dir_${idx}`}
-                style={({ pressed }) => [
-                  styles.dirBtn,
-                  active && styles.dirBtnActive,
-                  pressed && styles.pressed
-                ]}
-                onPress={() => {
-                  manualDirRef.current = true;
-                  setFocusedBusKey(null);
-                  setDirIdx(idx);
-                }}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={`Yön: ${dest}. ${
-                  eta != null ? `${eta} dakika` : 'yaklaşan araç yok'
-                }`}
-              >
-                <ArrowLeftRight size={14} color={active ? colors.text : colors.muted} />
-                <Text
-                  style={[styles.dirText, active && styles.dirTextActive]}
-                  numberOfLines={1}
-                >
-                  {dest}
-                </Text>
-                <Text
-                  style={[styles.dirEta, active && styles.dirEtaActive]}
-                  numberOfLines={1}
-                >
-                  {eta != null ? `${eta} dk` : result ? '—' : '…'}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-
       <View style={styles.mapWrap}>
         <MapView
           ref={mapRef}
@@ -791,19 +642,76 @@ export default function LiveMapScreen() {
             <>
               <Polyline
                 coordinates={pathCoords}
-                strokeColor="rgba(15, 23, 42, 0.85)"
-                strokeWidth={7}
+                strokeColor="rgba(15, 20, 19, 0.85)"
+                strokeWidth={8}
                 lineCap="round"
                 lineJoin="round"
               />
               <Polyline
                 coordinates={pathCoords}
                 strokeColor={color}
-                strokeWidth={4}
+                strokeWidth={5}
                 lineCap="round"
                 lineJoin="round"
               />
             </>
+          )}
+          {mapStops.map((stop, idx) => {
+            if (
+              selectedStopId &&
+              (String(stop.id) === selectedStopId || normalize(stop.name) === selectedStopName)
+            ) {
+              return null;
+            }
+            const isEndpoint = idx === 0 || idx === mapStops.length - 1;
+            return (
+              <Marker
+                key={`stop_${String(stop.id)}_${idx}`}
+                coordinate={{ latitude: stop.lat, longitude: stop.lon }}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
+              >
+                <View collapsable={false} style={styles.mapStopDotWrap}>
+                  <View
+                    collapsable={false}
+                    style={
+                      isEndpoint
+                        ? [styles.mapStopDotEnd, { backgroundColor: color }]
+                        : [styles.mapStopDotRing, { borderColor: color }]
+                    }
+                  />
+                </View>
+              </Marker>
+            );
+          })}
+          {activeStop && Number.isFinite(Number(activeStop.lat)) && Number.isFinite(Number(activeStop.lon)) && (
+            <Marker
+              coordinate={{ latitude: Number(activeStop.lat), longitude: Number(activeStop.lon) }}
+              anchor={{ x: 0.5, y: 40 / 58 }}
+              tracksViewChanges={false}
+            >
+              <View collapsable={false} style={styles.mapSelectedStop}>
+                <View collapsable={false} style={styles.mapSelectedLabelWrap}>
+                  <Text style={styles.mapSelectedLabel} numberOfLines={1}>
+                    {activeStop.name}
+                  </Text>
+                </View>
+                <View collapsable={false} style={styles.mapSelectedHalo}>
+                  <View collapsable={false} style={styles.mapSelectedCore} />
+                </View>
+              </View>
+            </Marker>
+          )}
+          {labelPoint && (
+            <Marker
+              coordinate={{ latitude: labelPoint.lat, longitude: labelPoint.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View collapsable={false} style={[styles.mapLineLabel, { backgroundColor: color }]}>
+                <Text style={[styles.mapLineLabelText, { color: inkColor }]}>{line.code}</Text>
+              </View>
+            </Marker>
           )}
           {mapBuses.map((bus, idx) => {
             const lat = coord(bus.lat);
@@ -842,124 +750,273 @@ export default function LiveMapScreen() {
           )}
         </MapView>
 
-        <View style={styles.mapPill} pointerEvents="none" accessibilityLabel={mapStatusText}>
-          <View style={[styles.mapDot, { backgroundColor: mapDotColor }]} />
-          <Text style={styles.mapPillText} numberOfLines={1}>
-            {mapStatusText}
-          </Text>
+        <View style={[styles.mapTop, { top: insets.top + 8 }]} pointerEvents="box-none">
+          <Pressable
+            style={({ pressed }) => [styles.mapBackBtn, pressed && styles.pressed]}
+            onPress={goBack}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Geri"
+          >
+            <ChevronLeft size={22} color={TEXT} />
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.mapChangeBtn, pressed && styles.pressed]}
+            onPress={resetLine}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Hat değiştir"
+          >
+            <ArrowLeftRight size={15} color={MINT_BRIGHT} />
+            <Text style={styles.mapChangeText}>Hat değiştir</Text>
+          </Pressable>
         </View>
 
+        {offline ? (
+          <View style={[styles.offlineMapWrap, { top: insets.top + 56 }]}>
+            <OfflineBanner text="Çevrimdışısın — canlı araçlar güncellenmiyor." />
+          </View>
+        ) : null}
+
         <Pressable
-          style={({ pressed }) => [styles.fitBtn, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.fitBtn,
+            { bottom: sheetHeight + 14 },
+            pressed && styles.pressed
+          ]}
           onPress={fitPath}
           hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Güzergahı haritaya sığdır"
         >
-          <LocateFixed size={18} color={colors.text} />
+          <LocateFixed size={18} color={MINT_BRIGHT} />
         </Pressable>
       </View>
 
-      <View style={styles.statusRow}>
-        <View style={[styles.statusDot, { backgroundColor: offline ? '#FBBF24' : LIVE_GREEN }]} />
-        <Text style={styles.statusLabel}>{offline ? 'Çevrimdışı' : 'Canlı'}</Text>
-        <Text style={styles.statusTime} numberOfLines={1} accessibilityLiveRegion="polite">
-          {updatedAt
-            ? `Son güncelleme ${fmtTime(updatedAt)}`
-            : loading
-              ? 'Veriler getiriliyor…'
-              : 'Bağlanıyor…'}
-        </Text>
-        <Pressable
-          style={({ pressed }) => [styles.refreshBtn, pressed && styles.refreshBtnPressed]}
-          onPress={() => loadArrivals()}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="Canlı varış sürelerini yenile"
-        >
-          {loading ? (
-            <ActivityIndicator size="small" color={colors.muted} />
-          ) : (
-            <RefreshCw size={16} color={colors.muted} />
-          )}
-        </Pressable>
-      </View>
-
-      {error && directionsData.length > 0 ? (
-        <Text style={styles.inlineError}>{error}</Text>
-      ) : null}
-
-      <ScrollView
-        style={{ flex: 1 }}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.busList, { paddingBottom: insets.bottom + 24 }]}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading && directionsData.length > 0 && updatedAt != null}
-            onRefresh={() => loadArrivals()}
-            tintColor={colors.muted}
-            colors={[colors.muted]}
-          />
-        }
+      <View
+        style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}
+        onLayout={(event) => {
+          const next = Math.round(event.nativeEvent.layout.height);
+          if (next > 0 && next !== sheetHeight) setSheetHeight(next);
+        }}
       >
-        {loading && directionsData.length === 0 ? (
-          <SkeletonList count={2} />
-        ) : error && directionsData.length === 0 ? (
-          <ErrorState message={error} onRetry={() => loadArrivals()} />
-        ) : upcoming.length > 0 ? (
-          <>
-            <View style={styles.listHead}>
-              <Text style={styles.sectionTitle}>YAKLAŞAN ARAÇLAR</Text>
-              <View style={styles.countPill}>
-                <Text style={styles.countText}>{upcoming.length}</Text>
+        <View style={styles.handleHit}>
+          <View style={styles.handle} />
+        </View>
+
+        {showLocationPrompt ? (
+          <View style={styles.promptCard}>
+            <View style={styles.promptRow}>
+              <View style={[styles.sheetBadge, { backgroundColor: color }]}>
+                <Text style={[styles.sheetBadgeText, { color: inkColor }]}>{line.code}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.stopEyebrow}>KONUM GEREKLİ</Text>
+                <Text style={styles.stopName} numberOfLines={2}>
+                  Konumunu kullan veya durak seç
+                </Text>
               </View>
             </View>
-            {upcoming.map((bus, idx) => {
-              const key = `bus_${bus.busId || bus.plateNumber || idx}`;
-              const focused = focusedBusKey === key;
-              const plate = bus.plateNumber || bus.plate || 'ETUS aracı';
-              return (
-                <Pressable
-                  key={key}
-                  style={({ pressed }) => [
-                    styles.busRow,
-                    focused && styles.busRowFocused,
-                    pressed && styles.rowPressed
-                  ]}
-                  onPress={() => focusBus(bus, key)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${plate}, ${bus.eta} dakika, ${bus.stopsLeft} durak ötede. Haritada odakla`}
-                >
-                  <View style={[styles.busIcon, { backgroundColor: color }]}>
-                    <Bus size={17} color={inkColor} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.busPlate} numberOfLines={1}>
-                      {plate}
-                    </Text>
-                    <Text style={styles.busSub} numberOfLines={1}>
-                      {bus.stopsLeft} durak ötede
-                    </Text>
-                  </View>
-                  <View style={styles.etaChip}>
-                    <Text style={styles.etaText}>{bus.eta} dk</Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </>
-        ) : (liveLocation || chosenStopId) && activeInfo?.stop && !error && updatedAt ? (
-          <View style={styles.noBusRow}>
-            <View style={styles.noBusIcon}>
-              <Bus size={18} color={colors.muted} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.noBusTitle}>Yaklaşan canlı araç yok</Text>
-              <Text style={styles.noBusSub}>Liste 5 saniyede bir otomatik güncellenir.</Text>
+            <Text style={styles.promptSub}>
+              {line.code} hattının seçtiğin durağa kaç dakikada geleceğini görmek için konumunu
+              aç ya da listeden bir durak seç.
+            </Text>
+            <View style={styles.promptBtns}>
+              <Pressable
+                onPress={() => requestLocation()}
+                style={({ pressed }) => [styles.promptPrimary, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Konumumu kullan"
+              >
+                <Crosshair size={15} color={BG} />
+                <Text style={styles.promptPrimaryText}>Konumumu Kullan</Text>
+              </Pressable>
+              <Pressable
+                onPress={openStopPicker}
+                style={({ pressed }) => [styles.promptSecondary, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Durak seç"
+              >
+                <MapPin size={15} color={TEXT} />
+                <Text style={styles.promptSecondaryText}>Durak Seç</Text>
+              </Pressable>
             </View>
           </View>
-        ) : null}
-      </ScrollView>
+        ) : (
+          <>
+            <View style={styles.stopHeadRow}>
+              <View style={[styles.sheetBadge, { backgroundColor: color }]}>
+                <Text style={[styles.sheetBadgeText, { color: inkColor }]}>{line.code}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.stopEyebrow}>
+                  {activeInfo?.chosen || chosenStopId ? 'SEÇİLİ DURAK' : 'KONUMUNA EN YAKIN DURAK'}
+                </Text>
+                <Text style={styles.stopName} numberOfLines={2}>
+                  {activeStop?.name || dirDest}
+                </Text>
+              </View>
+              <Pressable
+                style={({ pressed }) => [styles.changeTextBtn, pressed && styles.pressed]}
+                onPress={openStopPicker}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Durak değiştir"
+              >
+                <Text style={styles.changeTextBtnLabel}>Değiştir</Text>
+              </Pressable>
+            </View>
+
+            {tabs.length > 1 && (
+              <View style={styles.dirRow} accessibilityRole="tablist">
+                {tabs.map(({ idx, dirData, result }) => {
+                  const active = dirIdx === idx;
+                  const dest = destOf(dirData?.headSign) || `Yön ${idx + 1}`;
+                  const eta = result?.buses?.[0]?.eta;
+                  return (
+                    <Pressable
+                      key={`dir_${idx}`}
+                      style={({ pressed }) => [
+                        styles.dirBtn,
+                        active && styles.dirBtnActive,
+                        pressed && styles.pressed
+                      ]}
+                      onPress={() => {
+                        manualDirRef.current = true;
+                        setFocusedBusKey(null);
+                        setDirIdx(idx);
+                      }}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={`Yön: ${dest}. ${
+                        eta != null ? `${eta} dakika` : 'yaklaşan araç yok'
+                      }`}
+                    >
+                      <Text
+                        style={[styles.dirText, active && styles.dirTextActive]}
+                        numberOfLines={1}
+                      >
+                        {dest} Yönü
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+
+            {error && directionsData.length > 0 ? (
+              <Text style={styles.inlineError}>{error}</Text>
+            ) : null}
+
+            {loading && directionsData.length === 0 ? (
+              <View style={styles.vehicleCard}>
+                <View style={styles.vehicleRow}>
+                  <ActivityIndicator size="small" color={MUTED} />
+                  <Text style={styles.vehicleEmptySub}>Araçlar aranıyor…</Text>
+                </View>
+              </View>
+            ) : error && directionsData.length === 0 ? (
+              <Pressable
+                style={({ pressed }) => [styles.vehicleCard, pressed && styles.pressed]}
+                onPress={() => loadArrivals()}
+                accessibilityRole="button"
+                accessibilityLabel="Tekrar dene"
+              >
+                <View style={styles.vehicleRow}>
+                  <View style={styles.vehicleIconBox}>
+                    <Bus size={17} color={MUTED} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.vehicleEmptyTitle}>Canlı verilere ulaşılamadı</Text>
+                    <Text style={styles.vehicleEmptySub}>Tekrar dene</Text>
+                  </View>
+                </View>
+              </Pressable>
+            ) : upcoming.length > 0 ? (
+              <View style={styles.vehicleCard}>
+                {upcoming.slice(0, 3).map((bus, idx) => {
+                  const key = `bus_${bus.busId || bus.plateNumber || idx}`;
+                  const focused = focusedBusKey === key;
+                  const plate = bus.plateNumber || bus.plate || 'ETUS aracı';
+                  return (
+                    <Pressable
+                      key={key}
+                      style={({ pressed }) => [
+                        styles.vehicleRow,
+                        idx > 0 && styles.vehicleRowDivider,
+                        focused && styles.vehicleRowFocused,
+                        pressed && styles.pressed
+                      ]}
+                      onPress={() => focusBus(bus, key)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${plate}, ${bus.eta} dakika, ${
+                        bus.stopsLeft != null ? `${bus.stopsLeft} durak ötede` : 'yaklaşıyor'
+                      }. Haritada odakla`}
+                    >
+                      <View style={styles.vehicleIconBox}>
+                        <Bus size={17} color={color} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.vehicleTitle} numberOfLines={1}>
+                          {plate}
+                        </Text>
+                        <Text style={styles.vehicleEmptySub} numberOfLines={1}>
+                          {bus.stopsLeft != null
+                            ? `${bus.stopsLeft} durak ötede`
+                            : '5 sn’de bir otomatik yenilenir'}
+                        </Text>
+                      </View>
+                      <Text style={styles.vehicleEta}>
+                        {bus.eta <= 0 ? '<1' : bus.eta} dk
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : (liveLocation || chosenStopId) && activeInfo?.stop && updatedAt ? (
+              <View style={styles.vehicleCard}>
+                <View style={styles.vehicleRow}>
+                  <View style={styles.vehicleIconBox}>
+                    <Bus size={17} color={MUTED} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.vehicleEmptyTitle}>Yaklaşan canlı araç yok</Text>
+                    <Text style={styles.vehicleEmptySub}>5 sn’de bir otomatik yenilenir</Text>
+                  </View>
+                  <Text style={styles.vehicleEmptyDash}>—</Text>
+                </View>
+              </View>
+            ) : null}
+          </>
+        )}
+
+        <View style={styles.statusRow}>
+          <View style={[styles.statusDot, { backgroundColor: offline ? '#FBBF24' : LIVE_GREEN }]} />
+          <Text style={styles.statusLabel}>{offline ? 'Çevrimdışı' : 'Canlı'}</Text>
+          <Text style={styles.statusTime} numberOfLines={1} accessibilityLiveRegion="polite">
+            ·{' '}
+            {updatedAt
+              ? fmtTime(updatedAt)
+              : loading
+                ? 'Güncelleniyor…'
+                : 'Bağlanıyor…'}
+          </Text>
+          <Pressable
+            style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
+            onPress={() => loadArrivals()}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Canlı varış sürelerini yenile"
+          >
+            {loading ? (
+              <ActivityIndicator size="small" color={MINT_BRIGHT} />
+            ) : (
+              <RefreshCw size={14} color={MINT_BRIGHT} />
+            )}
+            <Text style={styles.refreshBtnText}>Yenile</Text>
+          </Pressable>
+        </View>
+      </View>
 
       <Modal
         visible={stopPickerOpen}
@@ -1059,7 +1116,9 @@ export default function LiveMapScreen() {
                     onPress={() => handlePickStop(id)}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    accessibilityLabel={`${s.name}${distance != null ? `, ${Math.round(distance)} metre` : ''}`}
+                    accessibilityLabel={`${s.name}${
+                      distance != null ? `, ${Math.round(distance)} metre` : ''
+                    }`}
                   >
                     <View style={styles.pickerOrder}>
                       <Text style={styles.pickerOrderText}>{order}</Text>
@@ -1088,8 +1147,9 @@ export default function LiveMapScreen() {
   );
 }
 
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: BG },
   pressed: { opacity: 0.82 },
   rowPressed: {
     backgroundColor: 'rgba(255,255,255,0.085)',
@@ -1289,164 +1349,104 @@ const styles = StyleSheet.create({
   },
   suggestChipText: { color: colors.text, fontSize: 13, fontWeight: '800' },
 
-  // Seçili hat — ETA odaklı
-  changeBtn: {
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 999,
+  // Seçili hat — harita odaklı canlı araç görünümü
+  mapWrap: {
+    flex: 1,
+    backgroundColor: '#0B0F0E',
+    overflow: 'hidden'
+  },
+  map: { flex: 1 },
+  mapTop: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 12
+  },
+  mapBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(15,20,19,0.86)',
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderColor: CARD_BORDER,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  changeBtnText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
-  offlineWrap: { paddingHorizontal: 14, paddingBottom: 8 },
-  locationCard: {
-    marginHorizontal: 14,
-    marginBottom: 8,
-    padding: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.035)',
-    gap: 10
-  },
-  heroCard: {
-    marginHorizontal: 14,
-    marginBottom: 8,
-    padding: 14,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.045)'
-  },
-  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  badgeLg: {
-    minWidth: 54,
-    height: 46,
-    paddingHorizontal: 9,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0
-  },
-  badgeLgText: { fontSize: 15, fontWeight: '900' },
-  heroDest: { color: colors.text, fontSize: 15, fontWeight: '800' },
-  heroStop: { color: colors.muted, fontSize: 11.5, fontWeight: '600', marginTop: 2 },
-  heroEtaBox: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 2,
-    minWidth: 64,
-    justifyContent: 'flex-end'
-  },
-  heroEtaNum: { color: colors.text, fontSize: 42, fontWeight: '900', letterSpacing: -1.2, lineHeight: 46 },
-  heroEtaUnit: { color: colors.muted, fontSize: 13, fontWeight: '800' },
-  heroEtaNone: { color: colors.muted, fontSize: 32, fontWeight: '800' },
-  heroMeta: { color: colors.muted, fontSize: 11.5, fontWeight: '500', marginTop: 8, lineHeight: 16 },
-  stopButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    minHeight: 52,
-    marginTop: 11,
-    paddingLeft: 8,
-    paddingRight: 9,
-    paddingVertical: 7,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: 'rgba(255,255,255,0.03)'
-  },
-  stopButtonIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 11,
-    backgroundColor: 'rgba(96,165,250,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0
-  },
-  stopButtonLabel: {
-    color: colors.muted,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.7
-  },
-  stopButtonName: { color: colors.text, fontSize: 13.5, fontWeight: '700', marginTop: 1 },
-  stopButtonAction: { color: '#93C5FD', fontSize: 11.5, fontWeight: '700' },
-
-  dirRow: {
-    flexDirection: 'row',
-    gap: 4,
-    marginHorizontal: 14,
-    marginBottom: 8,
-    padding: 4,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1,
-    borderColor: colors.borderSubtle
-  },
-  dirBtn: {
-    flex: 1,
-    height: 46,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 8,
-    borderRadius: 12
-  },
-  dirBtnActive: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)'
-  },
-  dirText: { flex: 1, color: colors.muted, fontSize: 11.5, fontWeight: '700' },
-  dirTextActive: { color: colors.text, fontWeight: '800' },
-  dirEta: { color: colors.muted, fontSize: 11, fontWeight: '700', flexShrink: 0 },
-  dirEtaActive: { color: colors.text, fontWeight: '800' },
-  mapWrap: {
-    height: 200,
-    marginHorizontal: 14,
-    borderRadius: 20,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface
-  },
-  map: { flex: 1 },
-  mapPill: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    maxWidth: '78%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+  mapChangeBtn: {
+    height: 40,
+    paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: 'rgba(13,16,22,0.92)',
+    backgroundColor: 'rgba(15,20,19,0.86)',
     borderWidth: 1,
-    borderColor: colors.border
+    borderColor: CARD_BORDER,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7
   },
-  mapDot: { width: 7, height: 7, borderRadius: 4 },
-  mapPillText: { color: colors.text, fontSize: 11.5, fontWeight: '700' },
+  mapChangeText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
+  offlineMapWrap: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    zIndex: 12
+  },
   fitBtn: {
     position: 'absolute',
-    right: 10,
-    bottom: 10,
-    width: 40,
-    height: 40,
-    borderRadius: 14,
+    right: 16,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(13,16,22,0.92)',
+    backgroundColor: 'rgba(15,20,19,0.88)',
     borderWidth: 1,
-    borderColor: colors.border
+    borderColor: CARD_BORDER,
+    zIndex: 12
   },
+  mapStopDotWrap: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
+  mapStopDotRing: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+    backgroundColor: BG
+  },
+  mapStopDotEnd: { width: 11, height: 11, borderRadius: 6 },
+  mapSelectedStop: { width: 190, height: 58, alignItems: 'center' },
+  mapSelectedLabelWrap: {
+    position: 'absolute',
+    top: 0,
+    height: 24,
+    maxWidth: 180,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15,20,19,0.9)',
+    justifyContent: 'center'
+  },
+  mapSelectedLabel: { color: TEXT, fontSize: 11.5, fontWeight: '700' },
+  mapSelectedHalo: {
+    position: 'absolute',
+    top: 26,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(94,234,212,0.24)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  mapSelectedCore: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: MINT_BRIGHT,
+    borderWidth: 2,
+    borderColor: BG
+  },
+  mapLineLabel: { width: 52, height: 26, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  mapLineLabelText: { fontSize: 13, fontWeight: '900' },
   busMarker: {
     width: 28,
     height: 28,
@@ -1454,13 +1454,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: colors.white
+    borderColor: BG
   },
   userPuck: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(96,165,250,0.22)',
+    backgroundColor: 'rgba(94,234,212,0.22)',
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -1468,104 +1468,150 @@ const styles = StyleSheet.create({
     width: 13,
     height: 13,
     borderRadius: 7,
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
     borderWidth: 2,
-    borderColor: colors.surface
+    borderColor: BG
   },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingLeft: 16,
-    paddingRight: 8,
-    paddingVertical: 7,
-    minHeight: 46
-  },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusLabel: { color: colors.text, fontSize: 11.5, fontWeight: '800' },
-  statusTime: { flex: 1, color: colors.muted, fontSize: 11, fontWeight: '500', marginLeft: 2 },
-  refreshBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  refreshBtnPressed: { backgroundColor: 'rgba(255,255,255,0.12)' },
-  inlineError: {
-    color: '#FCA5A5',
-    fontSize: 11.5,
-    fontWeight: '600',
+
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: BG,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     paddingHorizontal: 16,
-    paddingBottom: 4
+    paddingTop: 8,
+    zIndex: 20,
+    elevation: 18,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: -4 }
   },
-  busList: { paddingHorizontal: 14, paddingTop: 2, gap: 8 },
-  listHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
-    marginBottom: 2
-  },
-  busRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    minHeight: 64,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: 'rgba(255,255,255,0.035)'
-  },
-  busRowFocused: {
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderColor: 'rgba(255,255,255,0.24)'
-  },
-  busIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
+  handleHit: { alignItems: 'center', paddingTop: 2, paddingBottom: 10 },
+  handle: { width: 38, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)' },
+  sheetBadge: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0
   },
-  busPlate: { color: colors.text, fontSize: 14.5, fontWeight: '800' },
-  busSub: { color: colors.muted, fontSize: 11.5, fontWeight: '500', marginTop: 2 },
-  etaChip: {
-    minWidth: 58,
-    height: 34,
-    paddingHorizontal: 9,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)'
-  },
-  etaText: { color: colors.text, fontSize: 12.5, fontWeight: '800' },
-  noBusRow: {
+  sheetBadgeText: { fontSize: 16, fontWeight: '900' },
+  stopHeadRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  stopEyebrow: { color: MUTED, fontSize: 9.5, fontWeight: '800', letterSpacing: 0.8 },
+  stopName: { color: TEXT, fontSize: 19, fontWeight: '800', lineHeight: 23, letterSpacing: -0.2, marginTop: 2 },
+  changeTextBtn: { paddingVertical: 6, paddingLeft: 8 },
+  changeTextBtnLabel: { color: MINT_BRIGHT, fontSize: 13, fontWeight: '700' },
+
+  dirRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    padding: 12,
-    borderRadius: 16,
+    gap: 2,
+    height: 46,
+    padding: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.045)',
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    backgroundColor: 'rgba(255,255,255,0.02)'
+    borderColor: CARD_BORDER,
+    marginBottom: 12
   },
-  noBusIcon: {
+  dirBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10
+  },
+  dirBtnActive: { backgroundColor: '#262B2A' },
+  dirText: { color: MUTED, fontSize: 12.5, fontWeight: '700' },
+  dirTextActive: { color: TEXT, fontWeight: '800' },
+  inlineError: { color: '#FCA5A5', fontSize: 11.5, fontWeight: '600', paddingBottom: 6 },
+
+  vehicleCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD,
+    overflow: 'hidden'
+  },
+  vehicleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 72,
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  },
+  vehicleRowDivider: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.055)' },
+  vehicleRowFocused: { backgroundColor: 'rgba(255,255,255,0.04)' },
+  vehicleIconBox: {
     width: 40,
     height: 40,
-    borderRadius: 13,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 12,
+    backgroundColor: INNER,
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    flexShrink: 0
   },
-  noBusTitle: { color: colors.text, fontSize: 13.5, fontWeight: '700' },
-  noBusSub: { color: colors.muted, fontSize: 11.5, marginTop: 2 },
+  vehicleTitle: { color: TEXT, fontSize: 15, fontWeight: '700' },
+  vehicleEmptyTitle: { color: TEXT, fontSize: 15, fontWeight: '700' },
+  vehicleEmptySub: { color: MUTED, fontSize: 11.5, fontWeight: '500', marginTop: 2 },
+  vehicleEmptyDash: { color: MUTED, fontSize: 20, fontWeight: '600' },
+  vehicleEta: { color: TEXT, fontSize: 15, fontWeight: '800' },
+
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingTop: 10,
+    paddingBottom: 2
+  },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusLabel: { color: TEXT, fontSize: 12, fontWeight: '700' },
+  statusTime: { flex: 1, color: MUTED, fontSize: 12, fontWeight: '500' },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 4,
+    paddingLeft: 10
+  },
+  refreshBtnText: { color: MINT_BRIGHT, fontSize: 12, fontWeight: '700' },
+
+  promptCard: { gap: 10, paddingBottom: 4 },
+  promptRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  promptSub: { color: MUTED, fontSize: 12.5, lineHeight: 18 },
+  promptBtns: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  promptPrimary: {
+    flex: 1,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: MINT_BRIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7
+  },
+  promptPrimaryText: { color: BG, fontSize: 12.5, fontWeight: '800' },
+  promptSecondary: {
+    height: 44,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7
+  },
+  promptSecondaryText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
 
   // Durak seçici
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
