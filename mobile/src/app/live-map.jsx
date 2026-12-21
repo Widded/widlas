@@ -211,6 +211,7 @@ export default function LiveMapScreen() {
   );
   const mapBuses = activeInfo?.rawBuses || [];
   const upcoming = activeInfo?.buses || [];
+  const nextBus = upcoming[0] || null;
   const activeStop = activeInfo?.stop || null;
 
   const filteredLines = useMemo(() => {
@@ -687,14 +688,24 @@ export default function LiveMapScreen() {
           {activeStop && Number.isFinite(Number(activeStop.lat)) && Number.isFinite(Number(activeStop.lon)) && (
             <Marker
               coordinate={{ latitude: Number(activeStop.lat), longitude: Number(activeStop.lon) }}
-              anchor={{ x: 0.5, y: 40 / 58 }}
+              anchor={{ x: 0.5, y: 44 / 60 }}
               tracksViewChanges={false}
             >
               <View collapsable={false} style={styles.mapSelectedStop}>
-                <View collapsable={false} style={styles.mapSelectedLabelWrap}>
-                  <Text style={styles.mapSelectedLabel} numberOfLines={1}>
-                    {activeStop.name}
-                  </Text>
+                <View collapsable={false} style={styles.mapSelectedPills}>
+                  {nextBus ? (
+                    <View collapsable={false} style={styles.mapEtaPill}>
+                      <Bus size={11} color={BG} strokeWidth={2.4} />
+                      <Text style={styles.mapEtaPillText}>
+                        {nextBus.eta <= 0 ? '<1' : nextBus.eta} dk
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View collapsable={false} style={styles.mapSelectedLabelWrap}>
+                    <Text style={styles.mapSelectedLabel} numberOfLines={1}>
+                      {activeStop.name}
+                    </Text>
+                  </View>
                 </View>
                 <View collapsable={false} style={styles.mapSelectedHalo}>
                   <View collapsable={false} style={styles.mapSelectedCore} />
@@ -724,8 +735,8 @@ export default function LiveMapScreen() {
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
-                <View collapsable={false} style={[styles.busMarker, { backgroundColor: color }]}>
-                  <Bus size={13} color={inkColor} />
+                <View collapsable={false} style={styles.busMarkerWrap}>
+                  <View collapsable={false} style={styles.busMarker} />
                 </View>
               </Marker>
             );
@@ -938,6 +949,16 @@ export default function LiveMapScreen() {
                   const key = `bus_${bus.busId || bus.plateNumber || idx}`;
                   const focused = focusedBusKey === key;
                   const plate = bus.plateNumber || bus.plate || 'ETUS aracı';
+                  const isFirst = idx === 0;
+                  const title = isFirst
+                    ? bus.stopsLeft == null
+                      ? 'Yaklaşıyor'
+                      : bus.stopsLeft <= 0
+                        ? 'Durakta'
+                        : `Yaklaşıyor · ${bus.stopsLeft} durak`
+                    : bus.stopsLeft != null
+                      ? `${bus.stopsLeft} durak ötede`
+                      : 'Yaklaşıyor';
                   return (
                     <Pressable
                       key={key}
@@ -949,26 +970,36 @@ export default function LiveMapScreen() {
                       ]}
                       onPress={() => focusBus(bus, key)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${plate}, ${bus.eta} dakika, ${
-                        bus.stopsLeft != null ? `${bus.stopsLeft} durak ötede` : 'yaklaşıyor'
-                      }. Haritada odakla`}
+                      accessibilityLabel={`${plate}, ${bus.eta} dakika, ${title}. Haritada odakla`}
                     >
-                      <View style={styles.vehicleIconBox}>
-                        <Bus size={17} color={color} />
+                      <View
+                        style={[
+                          styles.vehicleIconCircle,
+                          isFirst ? styles.vehicleIconCircleNext : styles.vehicleIconCircleIdle
+                        ]}
+                      >
+                        <Bus size={17} color={isFirst ? LIVE_GREEN : MUTED} />
                       </View>
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={styles.vehicleTitle} numberOfLines={1}>
-                          {plate}
+                          {title}
                         </Text>
                         <Text style={styles.vehicleEmptySub} numberOfLines={1}>
-                          {bus.stopsLeft != null
-                            ? `${bus.stopsLeft} durak ötede`
-                            : '5 sn’de bir otomatik yenilenir'}
+                          {plate}
                         </Text>
                       </View>
-                      <Text style={styles.vehicleEta}>
-                        {bus.eta <= 0 ? '<1' : bus.eta} dk
-                      </Text>
+                      {isFirst ? (
+                        <View style={styles.vehicleEtaNextWrap}>
+                          <Text style={styles.vehicleEtaNext}>
+                            {bus.eta <= 0 ? '<1' : bus.eta}
+                          </Text>
+                          <Text style={styles.vehicleEtaNextUnit}>dk</Text>
+                        </View>
+                      ) : (
+                        <Text style={styles.vehicleEta}>
+                          {bus.eta <= 0 ? '<1' : bus.eta} dk
+                        </Text>
+                      )}
                     </Pressable>
                   );
                 })}
@@ -1415,21 +1446,39 @@ const styles = StyleSheet.create({
     backgroundColor: BG
   },
   mapStopDotEnd: { width: 11, height: 11, borderRadius: 6 },
-  mapSelectedStop: { width: 190, height: 58, alignItems: 'center' },
-  mapSelectedLabelWrap: {
+  mapSelectedStop: { width: 280, height: 60, alignItems: 'center' },
+  mapSelectedPills: {
     position: 'absolute',
     top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6
+  },
+  mapSelectedLabelWrap: {
     height: 24,
-    maxWidth: 180,
+    maxWidth: 150,
     paddingHorizontal: 9,
     borderRadius: 8,
     backgroundColor: 'rgba(15,20,19,0.9)',
     justifyContent: 'center'
   },
-  mapSelectedLabel: { color: TEXT, fontSize: 11.5, fontWeight: '700' },
+  mapSelectedLabel: { color: MINT_BRIGHT, fontSize: 11.5, fontWeight: '700' },
+  mapEtaPill: {
+    height: 22,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    backgroundColor: LIVE_GREEN,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4
+  },
+  mapEtaPillText: { color: BG, fontSize: 11.5, fontWeight: '800' },
   mapSelectedHalo: {
     position: 'absolute',
-    top: 26,
+    top: 30,
     width: 28,
     height: 28,
     borderRadius: 14,
@@ -1447,12 +1496,12 @@ const styles = StyleSheet.create({
   },
   mapLineLabel: { width: 52, height: 26, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   mapLineLabelText: { fontSize: 13, fontWeight: '900' },
+  busMarkerWrap: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
   busMarker: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: LIVE_GREEN,
     borderWidth: 2,
     borderColor: BG
   },
@@ -1558,11 +1607,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0
   },
+  vehicleIconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  vehicleIconCircleNext: { backgroundColor: 'rgba(34,197,94,0.16)' },
+  vehicleIconCircleIdle: { backgroundColor: INNER },
   vehicleTitle: { color: TEXT, fontSize: 15, fontWeight: '700' },
   vehicleEmptyTitle: { color: TEXT, fontSize: 15, fontWeight: '700' },
   vehicleEmptySub: { color: MUTED, fontSize: 11.5, fontWeight: '500', marginTop: 2 },
   vehicleEmptyDash: { color: MUTED, fontSize: 20, fontWeight: '600' },
-  vehicleEta: { color: TEXT, fontSize: 15, fontWeight: '800' },
+  vehicleEta: { color: TEXT, fontSize: 13.5, fontWeight: '700' },
+  vehicleEtaNextWrap: { flexDirection: 'row', alignItems: 'baseline', gap: 2 },
+  vehicleEtaNext: { color: LIVE_GREEN, fontSize: 23, fontWeight: '800', lineHeight: 26 },
+  vehicleEtaNextUnit: { color: LIVE_GREEN, fontSize: 11.5, fontWeight: '800' },
 
   statusRow: {
     flexDirection: 'row',
