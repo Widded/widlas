@@ -26,7 +26,6 @@ import {
   Check
 } from 'lucide-react-native';
 
-import ScreenHeader from '../components/ScreenHeader';
 import { OfflineBanner } from '../components/StateViews';
 import HeadingCone from '../components/HeadingCone';
 import useNetworkStatus from '../hooks/useNetworkStatus';
@@ -43,7 +42,6 @@ import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 
 const LIVE_GREEN = '#22C55E';
-const SUGGESTED_CODES = ['5B', '1A', '3A', '7A'];
 const BG = '#0F1413';
 const CARD = '#1B2120';
 const INNER = '#222726';
@@ -395,111 +393,300 @@ export default function LiveMapScreen() {
   };
 
   const pickerStopQuery = normalize(stopQuery.trim());
-  const seenPickerStop = new Set();
-  const pickerStops = (pickerDir?.stopIds || [])
-    .map((sid, idx) => {
-      const stop = allStopsDB[sid];
-      if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) return null;
-      if (seenPickerStop.has(String(sid))) return null;
-      seenPickerStop.add(String(sid));
+  const pickerStops = (() => {
+    if (pickerDir) {
+      const seenPickerStop = new Set();
+      return (pickerDir.stopIds || [])
+        .map((sid, idx) => {
+          const stop = allStopsDB[sid];
+          if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) return null;
+          if (seenPickerStop.has(String(sid))) return null;
+          seenPickerStop.add(String(sid));
+          const distance = liveLocation
+            ? haversineMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon)
+            : null;
+          return { id: String(sid), stop, order: idx + 1, distance };
+        })
+        .filter(Boolean)
+        .filter((item) => !pickerStopQuery || normalize(item.stop.name).includes(pickerStopQuery));
+    }
+    const groups = new Map();
+    ALL_STOPS.forEach((stop) => {
+      const key = normalize(stop.name) || String(stop.id);
       const distance = liveLocation
         ? haversineMeters(liveLocation.lat, liveLocation.lon, stop.lat, stop.lon)
         : null;
-      return { id: String(sid), stop, order: idx + 1, distance };
-    })
-    .filter(Boolean)
-    .filter((item) => !pickerStopQuery || normalize(item.stop.name).includes(pickerStopQuery));
+      const prev = groups.get(key);
+      if (!prev || (distance != null && (prev.distance == null || distance < prev.distance))) {
+        groups.set(key, { id: String(stop.id), stop, order: 0, distance });
+      }
+    });
+    return [...groups.values()]
+      .filter((item) => !pickerStopQuery || normalize(item.stop.name).includes(pickerStopQuery))
+      .sort((a, b) => {
+        if (!pickerStopQuery) {
+          if (a.distance != null && b.distance != null) return a.distance - b.distance;
+          if ((a.distance != null) !== (b.distance != null)) return a.distance != null ? -1 : 1;
+        }
+        return a.stop.name.localeCompare(b.stop.name, 'tr');
+      })
+      .map((item, idx) => ({ ...item, order: idx + 1 }));
+  })();
   const nearestPickerStop = liveLocation ? nearestStopOnDirection(pickerDir, liveLocation) : null;
 
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const stopPickerModal = (
+      <Modal
+        visible={stopPickerOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setStopPickerOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalBackdropPress}
+            onPress={() => setStopPickerOpen(false)}
+            accessibilityLabel="Kapat"
+          />
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.modalTitle}>Durak seç</Text>
+                <Text style={styles.modalSub} numberOfLines={1}>
+                  {line ? `${line.code} · ${destOf(pickerDir?.headSign) || dirDest}` : 'Tüm duraklar'}
+                </Text>
+              </View>
+              <Pressable
+                style={styles.modalClose}
+                onPress={() => setStopPickerOpen(false)}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Kapat"
+              >
+                <X size={18} color={colors.text} />
+              </Pressable>
+            </View>
+
+            <View style={styles.modalSearch}>
+              <Search size={16} color={colors.muted} />
+              <TextInput
+                style={styles.modalSearchInput}
+                value={stopQuery}
+                onChangeText={setStopQuery}
+                placeholder="Durak ara…"
+                placeholderTextColor={colors.muted}
+                autoCorrect={false}
+                autoCapitalize="none"
+                accessibilityLabel="Durak ara"
+              />
+              {stopQuery.length > 0 ? (
+                <Pressable
+                  onPress={() => setStopQuery('')}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Aramayı temizle"
+                >
+                  <X size={15} color={colors.muted} />
+                </Pressable>
+              ) : null}
+            </View>
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.pickerList}
+            >
+              <Pressable
+                style={({ pressed }) => [
+                  styles.pickerRow,
+                  !chosenStopId && styles.pickerRowActive,
+                  pressed && styles.rowPressed
+                ]}
+                onPress={() => handlePickStop(null)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: !chosenStopId }}
+                accessibilityLabel="Konumuma en yakın durak"
+              >
+                <View style={[styles.pickerOrder, styles.pickerOrderNearest]}>
+                  <LocateFixed size={15} color="#93C5FD" />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.pickerName}>Konumuma en yakın durak</Text>
+                  {nearestPickerStop?.distance != null ? (
+                    <Text style={styles.pickerSub}>
+                      {fmtDist(nearestPickerStop.distance)} uzakta
+                    </Text>
+                  ) : null}
+                </View>
+                {!chosenStopId ? <Check size={17} color="#86EFAC" /> : null}
+              </Pressable>
+
+              {pickerStops.map(({ id, stop: s, order, distance }) => {
+                const selected = chosenStopId === id;
+                return (
+                  <Pressable
+                    key={`${id}_${order}`}
+                    style={({ pressed }) => [
+                      styles.pickerRow,
+                      selected && styles.pickerRowActive,
+                      pressed && styles.rowPressed
+                    ]}
+                    onPress={() => handlePickStop(id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`${s.name}${
+                      distance != null ? `, ${Math.round(distance)} metre` : ''
+                    }`}
+                  >
+                    <View style={styles.pickerOrder}>
+                      <Text style={styles.pickerOrderText}>{order}</Text>
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.pickerName} numberOfLines={1}>
+                        {s.name}
+                      </Text>
+                      {distance != null ? (
+                        <Text style={styles.pickerSub}>{fmtDist(distance)} uzakta</Text>
+                      ) : null}
+                    </View>
+                    {selected ? <Check size={17} color="#86EFAC" /> : null}
+                  </Pressable>
+                );
+              })}
+
+              {pickerStops.length === 0 ? (
+                <Text style={styles.pickerEmpty}>Durak bulunamadı.</Text>
+              ) : null}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+  );
+
   if (!code || !line) {
+    const chosenStop = chosenStopId ? allStopsDB[String(chosenStopId)] || null : null;
+    const activePickerStop = chosenStop || userStop?.stop || null;
+    const activePickerDistance =
+      activePickerStop && liveLocation
+        ? haversineMeters(liveLocation.lat, liveLocation.lon, activePickerStop.lat, activePickerStop.lon)
+        : userStop?.distance ?? null;
+    const passingLines = activePickerStop
+      ? filteredLines.filter((l) => lineServesStop(l, activePickerStop))
+      : [];
+    const otherLines = filteredLines.filter((l) => !passingLines.includes(l));
+    const chooseLine = (l) => {
+      manualDirRef.current = false;
+      autoPickedRef.current = false;
+      if (chosenStopId && chosenStop && !lineServesStop(l, chosenStop)) {
+        setChosenStopId(null);
+      }
+      setStopPickerOpen(false);
+      setStopQuery('');
+      setDirectionsData([]);
+      setUpdatedAt(null);
+      setFocusedBusKey(null);
+      setDirIdx(0);
+      setCode(l.code);
+    };
+    const renderDest = (l) => destOf(l.directions?.[0]?.headSign) || `Hat ${l.code}`;
+
     return (
       <View style={styles.root}>
-        <ScreenHeader title="Canlı Harita" subtitle="ARAÇ KONUMLARI · KENTKART" />
-
-        <View style={styles.contextCard}>
-          <View style={styles.contextRow}>
-            <View
-              style={[
-                styles.contextIcon,
-                userStop ? styles.contextIconReady : styles.contextIconWait
-              ]}
-            >
-              {userStop ? (
-                <MapPin size={19} color="#86EFAC" />
-              ) : (
-                <Crosshair size={19} color="#93C5FD" />
-              )}
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.contextEyebrow}>
-                {userStop ? 'BULUNDUĞUN DURAK' : 'KONUM GEREKLİ'}
-              </Text>
-              <Text style={styles.contextTitle} numberOfLines={1}>
-                {userStop ? userStop.stop.name : 'Durağına varış süresini gör'}
-              </Text>
-              <Text style={styles.contextSub} numberOfLines={2}>
-                {userStop
-                  ? `${fmtDist(userStop.distance)} uzakta · Hattı seç, kaç dakikada geleceğini gör`
-                  : 'Konumunu kullan; seçtiğin hattın bulunduğun durağa kaç dakikada geleceğini hesaplayalım.'}
-              </Text>
-            </View>
-          </View>
-          {!userStop ? (
-            <Pressable
-              onPress={() => requestLocation()}
-              style={({ pressed }) => [styles.contextBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Konumumu kullan"
-            >
-              <Crosshair size={15} color={colors.bg} />
-              <Text style={styles.contextBtnText}>Konumumu Kullan</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.searchWrap}>
-          <Search size={18} color={colors.muted} />
-          <TextInput
-            style={styles.searchInput}
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Hat kodu veya yön ara…"
-            placeholderTextColor={colors.muted}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            selectionColor="#93C5FD"
-            accessibilityLabel="Hat ara"
-          />
-          {query.length > 0 ? (
-            <Pressable
-              onPress={() => setQuery('')}
-              hitSlop={8}
-              style={styles.clearBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Aramayı temizle"
-            >
-              <X size={15} color={colors.muted} />
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.metaRow}>
-          <Text style={styles.sectionTitle}>HATLAR</Text>
-          <View style={styles.countPill}>
-            <Text style={styles.countText}>{filteredLines.length}</Text>
-          </View>
+        <View style={[styles.pickerTop, { paddingTop: insets.top + 8 }]}>
+          <Pressable
+            style={({ pressed }) => [styles.mapBackBtn, pressed && styles.pressed]}
+            onPress={goBack}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Geri"
+          >
+            <ChevronLeft size={22} color={TEXT} />
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.mapChangeBtn, pressed && styles.pressed]}
+            onPress={openStopPicker}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Durak değiştir"
+          >
+            <MapPin size={15} color={MINT_BRIGHT} />
+            <Text style={styles.mapChangeText}>Durak değiştir</Text>
+          </Pressable>
         </View>
 
         <ScrollView
-          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}
+          style={styles.flexScroll}
+          contentContainerStyle={[styles.pickerContent, { paddingBottom: insets.bottom + 28 }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          <Text style={styles.pickerEyebrow}>
+            {activePickerStop
+              ? `${chosenStop ? 'SEÇİLİ DURAK' : 'BULUNDUĞUN DURAK'}${
+                  activePickerDistance != null
+                    ? ` · ${fmtDist(activePickerDistance).toLocaleUpperCase('tr')}`
+                    : ''
+                }`
+              : 'KONUM GEREKLİ'}
+          </Text>
+          <Text style={styles.pickerTitle} numberOfLines={2}>
+            {activePickerStop ? activePickerStop.name : 'Durağını seç'}
+          </Text>
+          <Text style={styles.pickerSubtitle}>Canlı konum ve varış süresi için bir hat seç.</Text>
+
+          {!activePickerStop ? (
+            <View style={styles.pickerPromptBtns}>
+              <Pressable
+                onPress={() => requestLocation()}
+                style={({ pressed }) => [styles.promptPrimary, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Konumumu kullan"
+              >
+                <Crosshair size={15} color={BG} />
+                <Text style={styles.promptPrimaryText}>Konumumu Kullan</Text>
+              </Pressable>
+              <Pressable
+                onPress={openStopPicker}
+                style={({ pressed }) => [styles.promptSecondary, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Durak seç"
+              >
+                <MapPin size={15} color={TEXT} />
+                <Text style={styles.promptSecondaryText}>Durak Seç</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          <View style={styles.pickerSearch}>
+            <Search size={18} color={MUTED} />
+            <TextInput
+              style={styles.pickerSearchInput}
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Hat kodu veya yön ara..."
+              placeholderTextColor={MUTED}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              accessibilityLabel="Hat ara"
+            />
+            {query.length > 0 ? (
+              <Pressable
+                onPress={() => setQuery('')}
+                hitSlop={8}
+                style={styles.clearBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Aramayı temizle"
+              >
+                <X size={15} color={MUTED} />
+              </Pressable>
+            ) : null}
+          </View>
+
           {filteredLines.length === 0 ? (
             <View style={styles.empty}>
               <View style={styles.emptyIcon}>
-                <Bus size={22} color={colors.muted} />
+                <Bus size={22} color={MUTED} />
               </View>
               <Text style={styles.emptyTitle}>Hat bulunamadı</Text>
               <Text style={styles.emptySub}>
@@ -512,76 +699,108 @@ export default function LiveMapScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Aramayı temizle"
               >
-                <X size={15} color={colors.bg} />
+                <X size={15} color={BG} />
                 <Text style={styles.emptyBtnText}>Aramayı temizle</Text>
               </Pressable>
-              <Text style={styles.suggestLabel}>Hızlı seç</Text>
-              <View style={styles.suggestRow}>
-                {SUGGESTED_CODES.filter((c) => etusLines[c]).map((c) => (
-                  <Pressable
-                    key={c}
-                    onPress={() => setQuery(c)}
-                    style={({ pressed }) => [styles.suggestChip, pressed && styles.pressed]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${c} hattını ara`}
-                  >
-                    <Text style={styles.suggestChipText}>{c}</Text>
-                  </Pressable>
-                ))}
-              </View>
             </View>
           ) : (
-            filteredLines.map((l) => {
-              const lineColor = getLineColor(l.code, l.color);
-              const dest = destOf(l.directions?.[0]?.headSign) || `Hat ${l.code}`;
-              const serves = userStop ? lineServesStop(l, userStop.stop) : false;
-              return (
-                <Pressable
-                  key={l.code}
-                  style={({ pressed }) => [styles.lineCard, pressed && styles.rowPressed]}
-                  onPress={() => {
-                    manualDirRef.current = false;
-                    autoPickedRef.current = false;
-                    setChosenStopId(null);
-                    setStopPickerOpen(false);
-                    setStopQuery('');
-                    setDirectionsData([]);
-                    setUpdatedAt(null);
-                    setFocusedBusKey(null);
-                    setDirIdx(0);
-                    setCode(l.code);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${l.code} hattı, ${dest}.${
-                    serves ? ' Bulunduğun duraktan geçiyor.' : ''
-                  } Canlı varış süresi`}
-                >
-                  <View style={[styles.badge, { backgroundColor: lineColor }]}>
-                    <Text style={[styles.badgeText, { color: getLineInk(lineColor) }]}>
-                      {l.code}
-                    </Text>
+            <>
+              {passingLines.length > 0 ? (
+                <>
+                  <View style={styles.pickerSectionRow}>
+                    <Text style={styles.pickerSectionTitle}>DURAĞINDAN GEÇENLER</Text>
+                    <View style={styles.pickerLive}>
+                      <View
+                        style={[
+                          styles.pickerLiveDot,
+                          { backgroundColor: offline ? '#FBBF24' : LIVE_GREEN }
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.pickerLiveText,
+                          offline && { color: '#FBBF24' }
+                        ]}
+                      >
+                        {offline ? 'Çevrimdışı' : 'Canlı'}
+                      </Text>
+                    </View>
                   </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.lineTitle} numberOfLines={1}>
-                      {dest}
-                    </Text>
-                    <Text
-                      style={[styles.lineSub, serves && styles.lineSubServes]}
-                      numberOfLines={1}
-                    >
-                      {serves
-                        ? 'Durağından geçiyor · Canlı ETA'
-                        : `${l.directions?.length || 1} yön · Canlı ETA`}
-                    </Text>
+                  <View style={styles.passingGrid}>
+                    {passingLines.map((l) => {
+                      const lineColor = getLineColor(l.code, l.color);
+                      const dest = renderDest(l);
+                      return (
+                        <Pressable
+                          key={l.code}
+                          style={({ pressed }) => [styles.passingCard, pressed && styles.pressed]}
+                          onPress={() => chooseLine(l)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${l.code} hattı, ${dest}`}
+                        >
+                          <View style={styles.passingTop}>
+                            <View style={[styles.passingBadge, { backgroundColor: lineColor }]}>
+                              <Text
+                                style={[styles.passingBadgeText, { color: getLineInk(lineColor) }]}
+                              >
+                                {l.code}
+                              </Text>
+                            </View>
+                            <ChevronRight size={16} color={MUTED} />
+                          </View>
+                          <Text style={styles.passingDest} numberOfLines={2}>
+                            {dest}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
-                  <View style={styles.chevCircle}>
-                    <ChevronRight size={17} color={colors.muted} />
+                </>
+              ) : null}
+
+              {otherLines.length > 0 ? (
+                <>
+                  <View style={styles.pickerSectionRow}>
+                    <Text style={styles.pickerSectionTitle}>
+                      {activePickerStop ? 'DİĞER HATLAR' : 'TÜM HATLAR'}
+                    </Text>
+                    <Text style={styles.pickerCount}>{otherLines.length} hat</Text>
                   </View>
-                </Pressable>
-              );
-            })
+                  <View style={styles.otherList}>
+                    {otherLines.map((l, idx) => {
+                      const lineColor = getLineColor(l.code, l.color);
+                      const dest = renderDest(l);
+                      return (
+                        <Pressable
+                          key={l.code}
+                          style={({ pressed }) => [
+                            styles.otherRow,
+                            idx > 0 && styles.otherRowDivider,
+                            pressed && styles.pressed
+                          ]}
+                          onPress={() => chooseLine(l)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${l.code} hattı, ${dest}`}
+                        >
+                          <View style={[styles.otherBadge, { backgroundColor: lineColor }]}>
+                            <Text style={[styles.otherBadgeText, { color: getLineInk(lineColor) }]}>
+                              {l.code}
+                            </Text>
+                          </View>
+                          <Text style={styles.otherTitle} numberOfLines={1}>
+                            {dest}
+                          </Text>
+                          <ChevronRight size={16} color={MUTED} />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
+            </>
           )}
         </ScrollView>
+        {stopPickerModal}
       </View>
     );
   }
@@ -593,7 +812,6 @@ export default function LiveMapScreen() {
   const selectedStopName = activeStop?.name ? normalize(activeStop.name) : '';
   const labelPoint = pointAlongPath(mapDir?.path || [], 0.5);
   const showLocationPrompt = !liveLocation && !chosenStopId;
-  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const resetLine = () => {
     setFocusedBusKey(null);
     setChosenStopId(null);
@@ -1049,131 +1267,7 @@ export default function LiveMapScreen() {
         </View>
       </View>
 
-      <Modal
-        visible={stopPickerOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setStopPickerOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={styles.modalBackdropPress}
-            onPress={() => setStopPickerOpen(false)}
-            accessibilityLabel="Kapat"
-          />
-          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.modalTitle}>Durak seç</Text>
-                <Text style={styles.modalSub} numberOfLines={1}>
-                  {line.code} · {destOf(pickerDir?.headSign) || dirDest}
-                </Text>
-              </View>
-              <Pressable
-                style={styles.modalClose}
-                onPress={() => setStopPickerOpen(false)}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel="Kapat"
-              >
-                <X size={18} color={colors.text} />
-              </Pressable>
-            </View>
-
-            <View style={styles.modalSearch}>
-              <Search size={16} color={colors.muted} />
-              <TextInput
-                style={styles.modalSearchInput}
-                value={stopQuery}
-                onChangeText={setStopQuery}
-                placeholder="Durak ara…"
-                placeholderTextColor={colors.muted}
-                autoCorrect={false}
-                autoCapitalize="none"
-                accessibilityLabel="Durak ara"
-              />
-              {stopQuery.length > 0 ? (
-                <Pressable
-                  onPress={() => setStopQuery('')}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Aramayı temizle"
-                >
-                  <X size={15} color={colors.muted} />
-                </Pressable>
-              ) : null}
-            </View>
-
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.pickerList}
-            >
-              <Pressable
-                style={({ pressed }) => [
-                  styles.pickerRow,
-                  !chosenStopId && styles.pickerRowActive,
-                  pressed && styles.rowPressed
-                ]}
-                onPress={() => handlePickStop(null)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: !chosenStopId }}
-                accessibilityLabel="Konumuma en yakın durak"
-              >
-                <View style={[styles.pickerOrder, styles.pickerOrderNearest]}>
-                  <LocateFixed size={15} color="#93C5FD" />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.pickerName}>Konumuma en yakın durak</Text>
-                  {nearestPickerStop?.distance != null ? (
-                    <Text style={styles.pickerSub}>
-                      {fmtDist(nearestPickerStop.distance)} uzakta
-                    </Text>
-                  ) : null}
-                </View>
-                {!chosenStopId ? <Check size={17} color="#86EFAC" /> : null}
-              </Pressable>
-
-              {pickerStops.map(({ id, stop: s, order, distance }) => {
-                const selected = chosenStopId === id;
-                return (
-                  <Pressable
-                    key={`${id}_${order}`}
-                    style={({ pressed }) => [
-                      styles.pickerRow,
-                      selected && styles.pickerRowActive,
-                      pressed && styles.rowPressed
-                    ]}
-                    onPress={() => handlePickStop(id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`${s.name}${
-                      distance != null ? `, ${Math.round(distance)} metre` : ''
-                    }`}
-                  >
-                    <View style={styles.pickerOrder}>
-                      <Text style={styles.pickerOrderText}>{order}</Text>
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.pickerName} numberOfLines={1}>
-                        {s.name}
-                      </Text>
-                      {distance != null ? (
-                        <Text style={styles.pickerSub}>{fmtDist(distance)} uzakta</Text>
-                      ) : null}
-                    </View>
-                    {selected ? <Check size={17} color="#86EFAC" /> : null}
-                  </Pressable>
-                );
-              })}
-
-              {pickerStops.length === 0 ? (
-                <Text style={styles.pickerEmpty}>Durak bulunamadı.</Text>
-              ) : null}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+      {stopPickerModal}
     </View>
   );
 }
@@ -1186,6 +1280,129 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.085)',
     borderColor: 'rgba(255,255,255,0.14)'
   },
+
+  // Hat seçme ekranı
+  flexScroll: { flex: 1 },
+  pickerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 10
+  },
+  pickerContent: { paddingHorizontal: 16, paddingTop: 6 },
+  pickerEyebrow: {
+    color: MINT_BRIGHT,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.7
+  },
+  pickerTitle: {
+    color: TEXT,
+    fontSize: 25,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    lineHeight: 29,
+    marginTop: 3
+  },
+  pickerSubtitle: { color: MUTED, fontSize: 12.5, fontWeight: '500', marginTop: 4 },
+  pickerPromptBtns: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  pickerSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 50,
+    marginTop: 16,
+    paddingLeft: 14,
+    paddingRight: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD
+  },
+  pickerSearchInput: {
+    flex: 1,
+    color: TEXT,
+    fontSize: 13.5,
+    fontWeight: '500',
+    paddingVertical: 0
+  },
+  pickerSectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 18,
+    marginBottom: 10
+  },
+  pickerSectionTitle: {
+    color: MUTED,
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.7
+  },
+  pickerLive: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  pickerLiveDot: { width: 6, height: 6, borderRadius: 3 },
+  pickerLiveText: { color: LIVE_GREEN, fontSize: 11.5, fontWeight: '700' },
+  pickerCount: { color: MUTED, fontSize: 11.5, fontWeight: '600' },
+  passingGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  passingCard: {
+    width: '48.3%',
+    minHeight: 84,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: CARD,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    justifyContent: 'space-between'
+  },
+  passingTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between'
+  },
+  passingBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  passingBadgeText: { fontSize: 12, fontWeight: '900' },
+  passingDest: {
+    color: TEXT,
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 17,
+    marginTop: 10
+  },
+  otherList: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: CARD_BORDER,
+    backgroundColor: CARD,
+    overflow: 'hidden'
+  },
+  otherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    minHeight: 58,
+    paddingHorizontal: 12,
+    paddingVertical: 9
+  },
+  otherRowDivider: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.055)' },
+  otherBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  otherBadgeText: { fontSize: 11.5, fontWeight: '900' },
+  otherTitle: { flex: 1, color: TEXT, fontSize: 14, fontWeight: '700' },
 
   // Konum / durak bağlamı
   contextCard: {
