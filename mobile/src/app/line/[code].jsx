@@ -15,6 +15,7 @@ import MapView, { Marker, Polyline } from 'react-native-maps';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ArrowUp,
   Bookmark,
   Bus,
   ChevronLeft,
@@ -27,6 +28,7 @@ import { etusLines, allStopsDB } from '../../data/db';
 import HeadingCone from '../../components/HeadingCone';
 import { getLineColor, getLineInk } from '../../lib/lineColors';
 import { arrivalTimesForStop, haversineMeters, mergeOfficialEta } from '../../lib/liveEta';
+import { buildDirectionArrows } from '../../lib/routeArrows';
 import { mapProvider, mapCustomStyle, mapType } from '../../lib/mapStyle';
 import { getLineBuses, getNearestBus } from '../../services/kentkart';
 import { useApp } from '../../state/AppContext';
@@ -234,6 +236,7 @@ export default function LineDetailScreen() {
     () => (dir?.path || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
     [dir]
   );
+  const routeArrows = useMemo(() => buildDirectionArrows(dir?.path || []), [dir]);
   const routeLabelPoint = useMemo(() => pointAlongPath(dir?.path || [], 0.5), [dir]);
 
   const stops = useMemo(
@@ -473,6 +476,23 @@ export default function LineDetailScreen() {
               />
             </>
           )}
+          {routeArrows.map((arrow, idx) => (
+            <Marker
+              key={`dir_arrow_${dirIdx}_${idx}`}
+              coordinate={{ latitude: arrow.lat, longitude: arrow.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View
+                collapsable={false}
+                style={[styles.mapArrow, { backgroundColor: color, borderColor: BG }]}
+              >
+                <View style={{ transform: [{ rotate: `${arrow.bearing}deg` }] }}>
+                  <ArrowUp size={10} color={ink} strokeWidth={3.2} />
+                </View>
+              </View>
+            </Marker>
+          ))}
           {routeLabelPoint && (
             <Marker
               key={`line_label_${dirIdx}_${line.code}`}
@@ -851,16 +871,24 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D1311'
   },
   map: { flex: 1 },
-  mapStopDotWrap: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
-  mapStopDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+  mapArrow: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     borderWidth: 2,
-    backgroundColor: 'rgba(15,20,19,0.92)'
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  mapStopDotWrap: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
+  mapStopDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2.5,
+    backgroundColor: 'rgba(15,20,19,0.95)'
   },
   mapEndpoint: { width: 260, height: 28, alignItems: 'center', justifyContent: 'center' },
-  mapEndpointDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
+  mapEndpointDot: { width: 15, height: 15, borderRadius: 7.5, borderWidth: 2.5 },
   mapEndpointLabelWrap: {
     position: 'absolute',
     top: 2,

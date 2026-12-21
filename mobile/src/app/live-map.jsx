@@ -17,6 +17,7 @@ import {
   Bus,
   RefreshCw,
   ArrowLeftRight,
+  ArrowUp,
   ChevronLeft,
   ChevronRight,
   LocateFixed,
@@ -37,6 +38,7 @@ import {
   arrivalTimesForStop,
   haversineMeters
 } from '../lib/liveEta';
+import { buildDirectionArrows } from '../lib/routeArrows';
 import { mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
@@ -811,6 +813,7 @@ export default function LiveMapScreen() {
   const selectedStopId = activeStop?.id != null ? String(activeStop.id) : null;
   const selectedStopName = activeStop?.name ? normalize(activeStop.name) : '';
   const labelPoint = pointAlongPath(mapDir?.path || [], 0.5);
+  const routeArrows = buildDirectionArrows(mapDir?.path || []);
   const showLocationPrompt = !liveLocation && !chosenStopId;
   const resetLine = () => {
     setFocusedBusKey(null);
@@ -875,6 +878,23 @@ export default function LiveMapScreen() {
               />
             </>
           )}
+          {routeArrows.map((arrow, idx) => (
+            <Marker
+              key={`dir_arrow_${dirIdx}_${idx}`}
+              coordinate={{ latitude: arrow.lat, longitude: arrow.lon }}
+              anchor={{ x: 0.5, y: 0.5 }}
+              tracksViewChanges={false}
+            >
+              <View
+                collapsable={false}
+                style={[styles.mapArrow, { backgroundColor: color, borderColor: BG }]}
+              >
+                <View style={{ transform: [{ rotate: `${arrow.bearing}deg` }] }}>
+                  <ArrowUp size={10} color={inkColor} strokeWidth={3.2} />
+                </View>
+              </View>
+            </Marker>
+          ))}
           {mapStops.map((stop, idx) => {
             if (
               selectedStopId &&
@@ -1654,15 +1674,23 @@ const styles = StyleSheet.create({
     borderColor: CARD_BORDER,
     zIndex: 12
   },
-  mapStopDotWrap: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
-  mapStopDotRing: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+  mapArrow: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  mapStopDotWrap: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
+  mapStopDotRing: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2.5,
     backgroundColor: BG
   },
-  mapStopDotEnd: { width: 11, height: 11, borderRadius: 6 },
+  mapStopDotEnd: { width: 15, height: 15, borderRadius: 7.5 },
   mapSelectedStop: { width: 280, height: 60, alignItems: 'center' },
   mapSelectedPills: {
     position: 'absolute',
@@ -1682,7 +1710,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15,20,19,0.9)',
     justifyContent: 'center'
   },
-  mapSelectedLabel: { color: MINT_BRIGHT, fontSize: 11.5, fontWeight: '700' },
+  mapSelectedLabel: { color: MINT_BRIGHT, fontSize: 12, fontWeight: '700' },
   mapEtaPill: {
     height: 22,
     paddingHorizontal: 8,
@@ -1695,20 +1723,20 @@ const styles = StyleSheet.create({
   mapEtaPillText: { color: BG, fontSize: 11.5, fontWeight: '800' },
   mapSelectedHalo: {
     position: 'absolute',
-    top: 30,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    top: 28,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: 'rgba(94,234,212,0.24)',
     alignItems: 'center',
     justifyContent: 'center'
   },
   mapSelectedCore: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
     backgroundColor: MINT_BRIGHT,
-    borderWidth: 2,
+    borderWidth: 2.5,
     borderColor: BG
   },
   mapLineLabel: { width: 52, height: 26, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
