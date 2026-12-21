@@ -6,7 +6,7 @@ import {
   useWindowDimensions,
   View
 } from 'react-native';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import {
@@ -81,6 +81,7 @@ const MINT = ROUTE_MINT;
 
 export default function HomeScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { height: winHeight } = useWindowDimensions();
@@ -113,6 +114,13 @@ export default function HomeScreen() {
   const offline = useNetworkStatus();
 
   const mapRef = useRef(null);
+
+  useEffect(() => {
+    const target = params?.search;
+    if (target !== 'to' && target !== 'from') return;
+    setSearchTarget(target);
+    setSearchOpen(true);
+  }, [params?.search]);
 
   const activeRoute = routes?.[selectedIdx] || null;
   const routeMode = Boolean(routes || noRoutes || loadingRoute);
