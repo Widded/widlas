@@ -24,7 +24,6 @@ import {
   ChevronRight,
   ChevronUp,
   LocateFixed,
-  Map as MapIcon,
   RefreshCw
 } from 'lucide-react-native';
 
@@ -492,20 +491,6 @@ export default function LineDetailScreen() {
             accessibilityLabel="Geri"
           >
             <ChevronLeft size={22} color={TEXT} />
-          </Pressable>
-          <Pressable
-            style={({ pressed }) => [styles.haritaBtn, pressed && styles.pressed]}
-            onPress={() =>
-              router.push({
-                pathname: '/live-map',
-                params: { code: line.code, direction: String(dirIdx) }
-              })
-            }
-            accessibilityRole="button"
-            accessibilityLabel="Canlı haritada aç"
-          >
-            <MapIcon size={15} color={MINT_BRIGHT} />
-            <Text style={styles.haritaBtnText}>Harita</Text>
           </Pressable>
         </View>
       </View>
@@ -986,19 +971,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0
   },
-  haritaBtn: {
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: 'rgba(7,13,11,0.82)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    flexShrink: 0
-  },
-  haritaBtnText: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
   notFound: { flex: 1, color: TEXT, fontSize: 16, fontWeight: '700' },
 
   mapWrap: {
