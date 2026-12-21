@@ -542,13 +542,17 @@ export default function NeredeScreen() {
             </Pressable>
             <Pressable
               style={({ pressed }) => [styles.canliBtn, pressed && styles.pressed]}
-              onPress={() => openLiveMap(null)}
+              onPress={() => openLiveMap(selectedDir)}
               hitSlop={4}
               accessibilityRole="button"
-              accessibilityLabel="Canlı araç haritasını aç"
+              accessibilityLabel={
+                selectedDir
+                  ? `${selectedDir.code} ${selectedDirLabel} yönündeki canlı araçları göster`
+                  : 'Canlı araç haritasını aç'
+              }
             >
               <MapIcon size={15} color={MINT_BRIGHT} />
-              <Text style={styles.canliBtnText}>Canlı</Text>
+              <Text style={styles.canliBtnText}>Canlı Araçlar</Text>
             </Pressable>
           </View>
           <View style={styles.stopHeading}>
@@ -590,13 +594,17 @@ export default function NeredeScreen() {
           </View>
           <Pressable
             style={({ pressed }) => [styles.canliBtn, pressed && styles.pressed]}
-            onPress={() => openLiveMap(null)}
+            onPress={() => openLiveMap(selectedDir)}
             hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel="Canlı araç haritasını aç"
+            accessibilityLabel={
+              selectedDir
+                ? `${selectedDir.code} ${selectedDirLabel} yönündeki canlı araçları göster`
+                : 'Canlı araç haritasını aç'
+            }
           >
             <MapIcon size={15} color={MINT_BRIGHT} />
-            <Text style={styles.canliBtnText}>Canlı</Text>
+            <Text style={styles.canliBtnText}>Canlı Araçlar</Text>
           </Pressable>
         </View>
       )}
@@ -885,10 +893,10 @@ export default function NeredeScreen() {
                     style={({ pressed }) => [styles.mapBtn, pressed && styles.mapBtnPressed]}
                     onPress={() => openLiveMap(selectedDir)}
                     accessibilityRole="button"
-                    accessibilityLabel={`${selectedDir.code} ${selectedDir.dest} yönü. Canlı haritada gör`}
+                    accessibilityLabel={`${selectedDir.code} ${selectedDir.dest} yönü. Canlı araçları gör`}
                   >
                     <LocateFixed size={16} color={MINT_BRIGHT} />
-                    <Text style={styles.mapBtnText}>Canlı haritada gör</Text>
+                    <Text style={styles.mapBtnText}>Canlı araçları gör</Text>
                     <ChevronRight size={17} color={MINT_BRIGHT} />
                   </Pressable>
                 </View>
