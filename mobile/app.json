@@ -11,7 +11,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.widlas.etus",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Yakınınızdaki durakları ve rotaları göstermek için konumunuza ihtiyaç var."
+        "NSLocationWhenInUseUsageDescription": "Yakınınızdaki durakları ve rotaları göstermek için konumunuza ihtiyaç var.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -53,7 +54,8 @@
             "image": "./assets/splash-icon.png"
           }
         }
-      ]
+      ],
+      "@maplibre/maplibre-react-native"
     ],
     "extra": {
       "router": {

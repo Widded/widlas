@@ -11,7 +11,7 @@ import {
   View
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline } from '../../components/MapView';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -29,7 +29,6 @@ import HeadingCone from '../../components/HeadingCone';
 import { getLineColor, getLineInk } from '../../lib/lineColors';
 import { arrivalTimesForStop, haversineMeters, mergeOfficialEta } from '../../lib/liveEta';
 import { buildDirectionArrows } from '../../lib/routeArrows';
-import { mapProvider, mapCustomStyle, mapType } from '../../lib/mapStyle';
 import { getLineBuses, getNearestBus } from '../../services/kentkart';
 import { useApp } from '../../state/AppContext';
 
@@ -448,13 +447,6 @@ export default function LineDetailScreen() {
             latitudeDelta: 0.05,
             longitudeDelta: 0.05
           }}
-          provider={mapProvider}
-          customMapStyle={mapCustomStyle}
-          mapType={mapType}
-          userInterfaceStyle="dark"
-          showsCompass={false}
-          showsMyLocationButton={false}
-          toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
           onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >

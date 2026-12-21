@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline } from '../components/MapView';
 import {
   Search,
   X,
@@ -27,7 +27,7 @@ import { allStopsDB } from '../../src/data/db';
 import { getNearestBus } from '../services/kentkart';
 import { reverseGeocodeCoord } from '../services/api';
 import { getLineColor, getLineInk } from '../lib/lineColors';
-import { INITIAL_REGION, mapProvider, mapCustomStyle, mapType } from '../lib/mapStyle';
+import { INITIAL_REGION } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import SearchSheet from '../components/SearchSheet';
 import RouteSheet from '../components/RouteSheet';
@@ -361,13 +361,6 @@ export default function HomeScreen() {
         ref={mapRef}
         style={styles.map}
         initialRegion={INITIAL_REGION}
-        provider={mapProvider}
-        customMapStyle={mapCustomStyle}
-        mapType={mapType}
-        userInterfaceStyle="dark"
-        showsCompass={false}
-        showsMyLocationButton={false}
-        toolbarEnabled={false}
         onMapReady={() => setMapReady(true)}
         onPress={handleMapPress}
         onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}

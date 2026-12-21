@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline } from '../components/MapView';
 import * as Location from 'expo-location';
 import {
   ArrowUp,
@@ -27,7 +27,6 @@ import { fetchWalkingRoute } from '../services/api';
 import { getNearestBus } from '../services/kentkart';
 import useCompassHeading from '../hooks/useCompassHeading';
 import { useApp } from '../state/AppContext';
-import { mapProvider, mapCustomStyle, mapType } from '../lib/mapStyle';
 
 const BG = '#0F1413';
 const CARD = '#1B2120';
@@ -354,13 +353,6 @@ export default function WalkScreen() {
             latitudeDelta: 0.02,
             longitudeDelta: 0.02
           }}
-          provider={mapProvider}
-          customMapStyle={mapCustomStyle}
-          mapType={mapType}
-          userInterfaceStyle="dark"
-          showsCompass={false}
-          showsMyLocationButton={false}
-          toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
           onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >

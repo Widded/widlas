@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline } from '../components/MapView';
 import {
   Search,
   Bus,
@@ -39,7 +39,6 @@ import {
   haversineMeters
 } from '../lib/liveEta';
 import { buildDirectionArrows } from '../lib/routeArrows';
-import { mapProvider, mapCustomStyle } from '../lib/mapStyle';
 import { useApp } from '../state/AppContext';
 import { colors } from '../theme';
 
@@ -851,12 +850,6 @@ export default function LiveMapScreen() {
             latitudeDelta: 0.06,
             longitudeDelta: 0.06
           }}
-          provider={mapProvider}
-          customMapStyle={mapCustomStyle}
-          userInterfaceStyle="dark"
-          showsCompass={false}
-          showsMyLocationButton={false}
-          toolbarEnabled={false}
           onMapReady={() => setMapReady(true)}
           onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
@@ -926,7 +919,8 @@ export default function LiveMapScreen() {
           {activeStop && Number.isFinite(Number(activeStop.lat)) && Number.isFinite(Number(activeStop.lon)) && (
             <Marker
               coordinate={{ latitude: Number(activeStop.lat), longitude: Number(activeStop.lon) }}
-              anchor={{ x: 0.5, y: 44 / 60 }}
+              anchor="center"
+              offset={[0, -14]}
               tracksViewChanges={false}
             >
               <View collapsable={false} style={styles.mapSelectedStop}>

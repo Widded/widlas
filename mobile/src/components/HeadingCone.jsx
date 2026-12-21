@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Polygon } from 'react-native-maps';
+import { Polygon } from './MapView';
 
 import useCompassHeading from '../hooks/useCompassHeading';
 import { buildHeadingCone, coneRadiusForDelta } from '../lib/locationCone';
