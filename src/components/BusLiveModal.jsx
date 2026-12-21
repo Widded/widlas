@@ -13,6 +13,7 @@ import { etusLines, allStopsDB } from '../data/db';
 import { getLineColor } from '../lib/lineColors';
 import { getLineBuses, getNearestBus } from '../services/kentkart';
 import { mergeOfficialEta } from '../lib/liveEta';
+import { SHOW_PLATES } from '../lib/featureFlags';
 import './bus-live.css';
 
 const haversine = (lat1, lon1, lat2, lon2) => {
@@ -619,8 +620,12 @@ export default function BusLiveModal({ isOpen, onClose, userLocation, initialLin
                     </div>
 
                     <div className="bus-live-bus-meta">
-                      <span>{activeBuses[0].plateNumber || activeBuses[0].plate || 'ETUS'}</span>
-                      <span className="bus-live-dot-sep" />
+                      {SHOW_PLATES && (
+                        <>
+                          <span>{activeBuses[0].plateNumber || activeBuses[0].plate || 'ETUS'}</span>
+                          <span className="bus-live-dot-sep" />
+                        </>
+                      )}
                       <span>{activeBuses[0].headSign || activeDirData?.headSign}</span>
                     </div>
 
@@ -629,7 +634,7 @@ export default function BusLiveModal({ isOpen, onClose, userLocation, initialLin
                         <span className="bus-live-next-title">Sonraki otobüsler</span>
                         {activeBuses.slice(1, 4).map((b, i) => (
                           <div className="bus-live-next-row" key={`${b.busId}_${i}`}>
-                            <span>{b.plateNumber || b.plate || 'ETUS'}</span>
+                            <span>{SHOW_PLATES ? b.plateNumber || b.plate || 'ETUS' : 'Otobüs'}</span>
                             <span>{b.eta} dk</span>
                           </div>
                         ))}

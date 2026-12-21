@@ -18,6 +18,7 @@ import { etusLines, allStopsDB } from '../data/db';
 import { getLineColor, getLineInk } from '../lib/lineColors';
 import { arrivalTimesForStop, haversineMeters, mergeOfficialEta } from '../lib/liveEta';
 import { getLineBuses, getNearestBus } from '../services/kentkart';
+import { SHOW_PLATES } from '../lib/featureFlags';
 import './nerede-live.css';
 
 const fmtDistance = (m) => {
@@ -873,7 +874,7 @@ export default function NeredeLiveModal({
                             </span>
                             <div className="nerede-hero-main">
                               <span className="nerede-hero-eyebrow">Yaklaşan İlk Araç</span>
-                              {hero.plate && <span className="nerede-hero-plate">{hero.plate}</span>}
+                              {SHOW_PLATES && hero.plate && <span className="nerede-hero-plate">{hero.plate}</span>}
                             </div>
                             <div className="nerede-hero-eta">
                               <b>{hero.eta <= 0 ? '<1' : hero.eta}</b>
@@ -947,7 +948,7 @@ export default function NeredeLiveModal({
                                     <span className="nerede-next-stops">
                                       {stopsTextOf(row.stopDiff) || 'Yaklaşıyor'}
                                     </span>
-                                    {row.plate && (
+                                    {SHOW_PLATES && row.plate && (
                                       <span className="nerede-next-plate">{row.plate}</span>
                                     )}
                                   </span>

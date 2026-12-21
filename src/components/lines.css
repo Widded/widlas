@@ -741,6 +741,7 @@
   border: 1px solid rgba(255, 255, 255, 0.065);
   background: #101817;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .lines-card {
