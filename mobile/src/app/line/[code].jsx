@@ -12,14 +12,11 @@ import {
 } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import MapView, { Marker, Polyline } from 'react-native-maps';
-import Svg, { Path } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowUp,
   Bookmark,
   Bus,
-  Check,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -35,13 +32,12 @@ import { mapProvider, mapCustomStyle, mapType } from '../../lib/mapStyle';
 import { getLineBuses, getNearestBus } from '../../services/kentkart';
 import { useApp } from '../../state/AppContext';
 
-const BG = '#070D0B';
-const CARD = '#101817';
-const CARD_BORDER = 'rgba(255,255,255,0.065)';
-const DIVIDER = 'rgba(255,255,255,0.055)';
-const TEXT = '#F4F8F6';
-const SUBTLE = '#C7D2CE';
-const MUTED = '#93A39D';
+const BG = '#0F1413';
+const CARD = '#171D1C';
+const CARD_BORDER = 'rgba(255,255,255,0.06)';
+const TEXT = '#E6ECE9';
+const SUBTLE = '#BCC9C6';
+const MUTED = '#8C9D9D';
 const MINT_BRIGHT = '#5EEAD4';
 const LIVE_GREEN = '#34D399';
 const SAVED_LINES_KEY = 'edirne_saved_lines_v1';
@@ -101,52 +97,7 @@ const formatHeadSign = (headSign) =>
     .filter(Boolean)
     .join(' → ');
 
-// Web haritasındaki rota okları, çizgi etiketi ve durak rozetleri için geometri yardımcıları.
-const getBearing = (lat1, lon1, lat2, lon2) => {
-  if (lat1 === undefined || lon1 === undefined || lat2 === undefined || lon2 === undefined) {
-    return 0;
-  }
-  const dLat1 = (lat1 * Math.PI) / 180;
-  const dLat2 = (lat2 * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const y = Math.sin(dLon) * Math.cos(dLat2);
-  const x =
-    Math.cos(dLat1) * Math.sin(dLat2) - Math.sin(dLat1) * Math.cos(dLat2) * Math.cos(dLon);
-  return Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
-};
-
-const buildDirectionArrows = (path, { maxArrows = 18, minSpacingM = 220 } = {}) => {
-  if (!Array.isArray(path) || path.length < 2) return [];
-  const cumulative = [0];
-  for (let i = 1; i < path.length; i += 1) {
-    const [lat1, lon1] = path[i - 1];
-    const [lat2, lon2] = path[i];
-    if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return [];
-    cumulative.push(cumulative[i - 1] + haversineMeters(lat1, lon1, lat2, lon2));
-  }
-  const total = cumulative[cumulative.length - 1];
-  if (total < 40) return [];
-  const count = Math.min(maxArrows, Math.max(1, Math.floor(total / minSpacingM)));
-  const spacing = total / (count + 1);
-  const arrows = [];
-  for (let i = 1; i <= count; i += 1) {
-    const target = spacing * i;
-    let segment = 1;
-    while (segment < cumulative.length && cumulative[segment] < target) segment += 1;
-    if (segment >= path.length) break;
-    const segmentLength = Math.max(1, cumulative[segment] - cumulative[segment - 1]);
-    const t = (target - cumulative[segment - 1]) / segmentLength;
-    const [lat1, lon1] = path[segment - 1];
-    const [lat2, lon2] = path[segment];
-    arrows.push({
-      lat: lat1 + (lat2 - lat1) * t,
-      lon: lon1 + (lon2 - lon1) * t,
-      bearing: getBearing(lat1, lon1, lat2, lon2)
-    });
-  }
-  return arrows;
-};
-
+// Çizgi etiketi için geometri yardımcıları.
 const pointAlongPath = (path, fraction) => {
   if (!Array.isArray(path) || path.length < 2) return null;
   const cumulative = [0];
@@ -284,10 +235,6 @@ export default function LineDetailScreen() {
     () => (dir?.path || []).map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
     [dir]
   );
-  const routeArrows = useMemo(
-    () => buildDirectionArrows(dir?.path || [], { maxArrows: 18 }),
-    [dir]
-  );
   const routeLabelPoint = useMemo(() => pointAlongPath(dir?.path || [], 0.5), [dir]);
 
   const stops = useMemo(
@@ -374,7 +321,7 @@ export default function LineDetailScreen() {
     if (!mapReady || !mapRef.current || pathCoords.length < 2) return;
     mapRef.current.fitToCoordinates(pathCoords, {
       edgePadding: {
-        top: insets.top + 78,
+        top: insets.top + 64,
         right: 36,
         bottom: (compact ? compactHeight : expandedHeight) + 16,
         left: 36
@@ -449,9 +396,6 @@ export default function LineDetailScreen() {
     return (
       <View style={styles.root}>
         <View style={{ paddingTop: insets.top + 8 }}>
-          <View style={styles.breadcrumbWrap}>
-            <Text style={styles.breadcrumb}>Nerede? Hat Detayı</Text>
-          </View>
           <View style={styles.topbar}>
             <Pressable
               style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
@@ -480,9 +424,6 @@ export default function LineDetailScreen() {
   return (
     <View style={styles.root}>
       <View style={[styles.headerOverlay, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-        <View style={styles.breadcrumbWrap}>
-          <Text style={styles.breadcrumb}>Nerede? Hat Detayı</Text>
-        </View>
         <View style={styles.topbar}>
           <Pressable
             style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
@@ -519,7 +460,7 @@ export default function LineDetailScreen() {
             <>
               <Polyline
                 coordinates={pathCoords}
-                strokeColor="rgba(7, 13, 11, 0.85)"
+                strokeColor="rgba(15, 20, 19, 0.85)"
                 strokeWidth={8}
                 lineCap="round"
                 lineJoin="round"
@@ -533,29 +474,6 @@ export default function LineDetailScreen() {
               />
             </>
           )}
-          {routeArrows.map((arrow, idx) => (
-            <Marker
-              key={`dir_arrow_${dirIdx}_${idx}`}
-              coordinate={{ latitude: arrow.lat, longitude: arrow.lon }}
-              anchor={{ x: 0.5, y: 0.5 }}
-              tracksViewChanges={false}
-            >
-              <View
-                collapsable={false}
-                style={{ width: 16, height: 16, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: `${arrow.bearing}deg` }] }}
-              >
-                <Svg width={16} height={16} viewBox="0 0 24 24">
-                  <Path
-                    d="M12 3l7 10h-4v8h-6v-8H5z"
-                    fill={color}
-                    stroke="#FFFFFF"
-                    strokeWidth={2.2}
-                    strokeLinejoin="round"
-                  />
-                </Svg>
-              </View>
-            </Marker>
-          ))}
           {routeLabelPoint && (
             <Marker
               key={`line_label_${dirIdx}_${line.code}`}
@@ -563,31 +481,35 @@ export default function LineDetailScreen() {
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
             >
-              <View collapsable={false} style={[styles.mapLineLabel, { borderColor: color }]}>
-                <Text style={styles.mapLineLabelText}>{line.code}</Text>
+              <View collapsable={false} style={[styles.mapLineLabel, { backgroundColor: color }]}>
+                <Text style={[styles.mapLineLabelText, { color: ink }]}>{line.code}</Text>
               </View>
             </Marker>
           )}
           {stops.map((stop, idx) => {
             const isEndpoint = idx === 0 || idx === stops.length - 1;
             if (isEndpoint) {
+              const isStart = idx === 0;
               return (
                 <Marker
                   key={`stop_pin_${dirIdx}_${stop.id}_${idx}`}
                   coordinate={stop.mapPos}
-                  anchor={{ x: 0.5, y: 0.2 }}
+                  anchor={{ x: 0.5, y: 0.5 }}
                   tracksViewChanges={false}
                 >
-                  <View collapsable={false} style={styles.mapStopPin}>
-                    <View style={[styles.mapStopBadge, { borderColor: color }]}>
-                      {idx === 0 ? (
-                        <Bus size={14} color="#FFFFFF" />
-                      ) : (
-                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                      )}
-                    </View>
-                    <View style={styles.mapStopLabelWrap}>
-                      <Text style={styles.mapStopLabel} numberOfLines={1}>
+                  <View collapsable={false} style={styles.mapEndpoint}>
+                    <View
+                      collapsable={false}
+                      style={[styles.mapEndpointDot, { backgroundColor: color, borderColor: BG }]}
+                    />
+                    <View
+                      collapsable={false}
+                      style={[
+                        styles.mapEndpointLabelWrap,
+                        isStart ? styles.mapEndpointLabelLeft : styles.mapEndpointLabelRight
+                      ]}
+                    >
+                      <Text style={styles.mapEndpointLabel} numberOfLines={1}>
                         {stop.name}
                       </Text>
                     </View>
@@ -595,34 +517,18 @@ export default function LineDetailScreen() {
                 </Marker>
               );
             }
-            const next = stops[idx + 1];
-            const prev = stops[idx - 1];
-            const bearing = next
-              ? getBearing(
-                  stop.mapPos.latitude,
-                  stop.mapPos.longitude,
-                  next.mapPos.latitude,
-                  next.mapPos.longitude
-                )
-              : prev
-                ? getBearing(
-                    prev.mapPos.latitude,
-                    prev.mapPos.longitude,
-                    stop.mapPos.latitude,
-                    stop.mapPos.longitude
-                  )
-                : 0;
             return (
               <Marker
-                key={`stop_badge_${dirIdx}_${stop.id}_${idx}`}
+                key={`stop_dot_${dirIdx}_${stop.id}_${idx}`}
                 coordinate={stop.mapPos}
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
               >
-                <View collapsable={false} style={[styles.mapStopBadgeSmall, { borderColor: color }]}>
-                  <View style={{ transform: [{ rotate: `${bearing}deg` }] }}>
-                    <ArrowUp size={11} color="#FFFFFF" strokeWidth={3} />
-                  </View>
+                <View collapsable={false} style={styles.mapStopDotWrap}>
+                  <View
+                    collapsable={false}
+                    style={[styles.mapStopDot, { borderColor: color }]}
+                  />
                 </View>
               </Marker>
             );
@@ -714,8 +620,8 @@ export default function LineDetailScreen() {
             >
               <Bookmark
                 size={18}
-                color={saved ? MINT_BRIGHT : MUTED}
-                fill={saved ? MINT_BRIGHT : 'transparent'}
+                color={saved ? color : SUBTLE}
+                fill={saved ? color : 'transparent'}
               />
             </Pressable>
           </View>
@@ -818,7 +724,6 @@ export default function LineDetailScreen() {
 
         <View style={styles.stopsHead}>
           <Text style={styles.stopsHeadTitle}>GÜZERGAH DURAKLARI</Text>
-          <Text style={styles.stopsHeadCount}>{stopsCount} durak</Text>
         </View>
 
         <ScrollView
@@ -864,11 +769,7 @@ export default function LineDetailScreen() {
                 return (
                   <Pressable
                     key={`${stop.id}_${idx}`}
-                    style={({ pressed }) => [
-                      styles.stopRow,
-                      idx > 0 && styles.stopRowDivider,
-                      pressed && styles.stopRowPressed
-                    ]}
+                    style={({ pressed }) => [styles.stopRow, pressed && styles.stopRowPressed]}
                     onPress={() =>
                       router.push({
                         pathname: '/live',
@@ -879,18 +780,38 @@ export default function LineDetailScreen() {
                     accessibilityLabel={`${stop.name}${nearestSub ? `, ${nearestSub}` : ''}`}
                   >
                     <View style={styles.stopMarkerCol}>
+                      {!isFirst ? (
+                        <View
+                          style={[
+                            styles.stopLine,
+                            styles.stopLineTop,
+                            { backgroundColor: color }
+                          ]}
+                        />
+                      ) : null}
+                      {!isLast ? (
+                        <View
+                          style={[
+                            styles.stopLine,
+                            styles.stopLineBottom,
+                            { backgroundColor: color }
+                          ]}
+                        />
+                      ) : null}
                       <View
                         style={[
                           styles.stopMarker,
-                          isNearest && styles.stopMarkerNearest,
-                          isFirst && !isNearest && { backgroundColor: color, borderColor: color },
-                          !isFirst && !isNearest && { borderColor: color }
+                          isNearest
+                            ? styles.stopMarkerNearest
+                            : isFirst || isLast
+                              ? [styles.stopMarkerEndpoint, { backgroundColor: color }]
+                              : [styles.stopMarkerRegular, { borderColor: color }]
                         ]}
                       >
-                        {isNearest ? <Bus size={11} color={BG} /> : null}
+                        {isNearest ? <View style={styles.stopMarkerCore} /> : null}
                       </View>
                     </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={styles.stopTextWrap}>
                       <Text style={styles.stopName} numberOfLines={1}>
                         {stop.name}
                       </Text>
@@ -911,7 +832,9 @@ export default function LineDetailScreen() {
                         </Text>
                       ) : null}
                     </View>
-                    <ChevronRight size={16} color={MUTED} />
+                    <View style={styles.stopChevron}>
+                      <ChevronRight size={16} color={MUTED} />
+                    </View>
                   </Pressable>
                 );
               })}
@@ -928,20 +851,6 @@ export default function LineDetailScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: BG },
   pressed: { opacity: 0.82 },
-
-  breadcrumbWrap: { paddingHorizontal: 16, alignItems: 'flex-start' },
-  breadcrumb: {
-    color: TEXT,
-    fontSize: 12.5,
-    fontWeight: '600',
-    backgroundColor: 'rgba(7,13,11,0.8)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    overflow: 'hidden'
-  },
 
   headerOverlay: {
     position: 'absolute',
@@ -961,12 +870,12 @@ const styles = StyleSheet.create({
     paddingBottom: 8
   },
   iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(7,13,11,0.82)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(15,20,19,0.86)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0
@@ -983,50 +892,37 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D1311'
   },
   map: { flex: 1 },
-  mapStopPin: { alignItems: 'center', justifyContent: 'center' },
-  mapStopBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#1E2530',
+  mapStopDotWrap: { width: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
+  mapStopDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     borderWidth: 2,
-    alignItems: 'center',
+    backgroundColor: 'rgba(15,20,19,0.92)'
+  },
+  mapEndpoint: { width: 260, height: 28, alignItems: 'center', justifyContent: 'center' },
+  mapEndpointDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
+  mapEndpointLabelWrap: {
+    position: 'absolute',
+    top: 2,
+    height: 24,
+    maxWidth: 118,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    backgroundColor: 'rgba(15,20,19,0.9)',
     justifyContent: 'center'
   },
-  mapStopBadgeSmall: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#0F1626',
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
+  mapEndpointLabelLeft: { right: 140 },
+  mapEndpointLabelRight: { left: 140 },
+  mapEndpointLabel: { color: TEXT, fontSize: 11.5, fontWeight: '700' },
   mapLineLabel: {
     width: 52,
-    height: 22,
+    height: 24,
     borderRadius: 999,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
-    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center'
   },
-  mapLineLabelText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.2
-  },
-  mapStopLabelWrap: {
-    width: 150,
-    alignItems: 'center',
-    marginTop: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: 'rgba(7,13,11,0.86)'
-  },
-  mapStopLabel: { color: TEXT, fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  mapLineLabelText: { fontSize: 12.5, fontWeight: '900' },
   busMarker: {
     width: 24,
     height: 24,
@@ -1060,9 +956,9 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(7,13,11,0.86)',
+    backgroundColor: 'rgba(15,20,19,0.88)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -1121,9 +1017,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.055)',
+    backgroundColor: CARD,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: CARD_BORDER,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0
@@ -1166,8 +1062,8 @@ const styles = StyleSheet.create({
   },
   statusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIVE_GREEN },
   statusDotWarn: { backgroundColor: '#FBBF24' },
-  statusLabel: { color: TEXT, fontSize: 12.5, fontWeight: '700' },
-  statusTime: { flex: 1, color: SUBTLE, fontSize: 12.5, fontWeight: '500' },
+  statusLabel: { color: SUBTLE, fontSize: 12.5, fontWeight: '600' },
+  statusTime: { flex: 1, color: MUTED, fontSize: 12.5, fontWeight: '500' },
   refreshBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1205,14 +1101,12 @@ const styles = StyleSheet.create({
   stopsHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 10,
     paddingHorizontal: 2,
-    paddingTop: 6,
+    paddingTop: 8,
     paddingBottom: 10
   },
   stopsHeadTitle: { color: MUTED, fontSize: 10.5, fontWeight: '800', letterSpacing: 0.8 },
-  stopsHeadCount: { color: MUTED, fontSize: 12, fontWeight: '600' },
 
   stopsScroll: { flex: 1 },
   stopsCard: {
@@ -1224,25 +1118,34 @@ const styles = StyleSheet.create({
   },
   stopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     gap: 11,
-    minHeight: 68,
-    paddingHorizontal: 14,
-    paddingVertical: 11
+    minHeight: 66,
+    paddingHorizontal: 14
   },
-  stopRowDivider: { borderTopWidth: 1, borderTopColor: DIVIDER },
   stopRowPressed: { backgroundColor: 'rgba(255,255,255,0.035)' },
   stopMarkerCol: { width: 22, alignItems: 'center', justifyContent: 'center' },
-  stopMarker: {
+  stopLine: { position: 'absolute', left: 10, width: 2, opacity: 0.55 },
+  stopLineTop: { top: 0, height: '50%' },
+  stopLineBottom: { bottom: 0, height: '50%' },
+  stopMarker: { alignItems: 'center', justifyContent: 'center', zIndex: 1 },
+  stopMarkerRegular: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2,
+    backgroundColor: CARD
+  },
+  stopMarkerEndpoint: { width: 12, height: 12, borderRadius: 6 },
+  stopMarkerNearest: {
     width: 18,
     height: 18,
     borderRadius: 9,
-    borderWidth: 2,
-    backgroundColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center'
+    backgroundColor: 'rgba(94,234,212,0.24)'
   },
-  stopMarkerNearest: { backgroundColor: LIVE_GREEN, borderColor: LIVE_GREEN },
+  stopMarkerCore: { width: 9, height: 9, borderRadius: 5, backgroundColor: MINT_BRIGHT },
+  stopTextWrap: { flex: 1, minWidth: 0, justifyContent: 'center', paddingVertical: 11 },
+  stopChevron: { justifyContent: 'center' },
   stopName: { color: TEXT, fontSize: 15, fontWeight: '700', lineHeight: 19 },
   stopSub: { color: MUTED, fontSize: 12, fontWeight: '500', marginTop: 3 },
   stopNearest: { color: MINT_BRIGHT, fontSize: 12, fontWeight: '600', marginTop: 3 },
