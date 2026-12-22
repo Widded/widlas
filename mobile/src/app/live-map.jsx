@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -919,8 +920,8 @@ export default function LiveMapScreen() {
           {activeStop && Number.isFinite(Number(activeStop.lat)) && Number.isFinite(Number(activeStop.lon)) && (
             <Marker
               coordinate={{ latitude: Number(activeStop.lat), longitude: Number(activeStop.lon) }}
-              anchor="center"
-              offset={[0, -14]}
+              anchor={Platform.OS === 'ios' ? { x: 0.5, y: 44 / 60 } : 'center'}
+              offset={Platform.OS === 'ios' ? undefined : [0, -14]}
               tracksViewChanges={false}
             >
               <View collapsable={false} style={styles.mapSelectedStop}>
