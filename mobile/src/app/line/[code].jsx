@@ -161,6 +161,7 @@ export default function LineDetailScreen() {
   const [selectedStopIdx, setSelectedStopIdx] = useState(null);
   const { liveLocation } = useApp();
   const mapRef = useRef(null);
+  const stopsScrollRef = useRef(null);
   const silentInFlightRef = useRef(false);
   const compactRef = useRef(false);
   const dragStartRef = useRef(0);
@@ -412,6 +413,12 @@ export default function LineDetailScreen() {
     });
     return arrivals[0] || null;
   }, [line, dir, selectedStop, buses, stopsCount]);
+
+  useEffect(() => {
+    if (selectedStop && !compact) {
+      stopsScrollRef.current?.scrollTo({ y: 0, animated: true });
+    }
+  }, [selectedStopIdx, compact, selectedStop]);
 
   if (!line) {
     return (
@@ -781,59 +788,7 @@ export default function LineDetailScreen() {
 
         {!compact ? (
           <>
-        {selectedStop ? (
-          <View style={styles.stopPanel}>
-            <View style={styles.stopPanelTop}>
-              <View style={[styles.stopPanelDot, { backgroundColor: color }]} />
-              <Text style={styles.stopPanelTitle} numberOfLines={1}>
-                {selectedStop.name}
-              </Text>
-              <Pressable
-                style={({ pressed }) => [styles.stopPanelClose, pressed && styles.pressed]}
-                onPress={clearSelectedStop}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Durak seçimini kapat"
-              >
-                <X size={16} color={MUTED} />
-              </Pressable>
-            </View>
-            {selectedMetaParts.length > 0 ? (
-              <Text style={styles.stopPanelMeta} numberOfLines={2}>
-                {selectedMetaParts.join(' · ')}
-              </Text>
-            ) : null}
-            {selectedOtherRoutes.length > 0 ? (
-              <Text style={styles.stopPanelOther} numberOfLines={1}>
-                Diğer hatlar: {selectedOtherRoutes.join(' · ')}
-              </Text>
-            ) : null}
-            <View style={styles.stopPanelActions}>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.stopPanelBtn,
-                  styles.stopPanelBtnPrimary,
-                  pressed && styles.pressed
-                ]}
-                onPress={() => goWalkToStop(selectedStop)}
-                accessibilityRole="button"
-                accessibilityLabel={`${selectedStop.name} durağına yürüyerek git`}
-              >
-                <Navigation size={14} color={BG} />
-                <Text style={styles.stopPanelBtnPrimaryText}>Durağa git</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [styles.stopPanelBtn, pressed && styles.pressed]}
-                onPress={() => goStopBoard(selectedStop)}
-                accessibilityRole="button"
-                accessibilityLabel={`${selectedStop.name} canlı varış panosu`}
-              >
-                <Bus size={14} color={TEXT} />
-                <Text style={styles.stopPanelBtnText}>Nerede?</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : nearest ? (
+        {!selectedStop && nearest ? (
           <Pressable
             style={({ pressed }) => [styles.nearestWalkBtn, pressed && styles.pressed]}
             onPress={() => goWalkToStop(nearest.stop)}
@@ -856,10 +811,64 @@ export default function LineDetailScreen() {
         </View>
 
         <ScrollView
+          ref={stopsScrollRef}
           style={styles.stopsScroll}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 16 }}
         >
+          {selectedStop ? (
+            <View style={styles.stopPanel}>
+              <View style={styles.stopPanelTop}>
+                <View style={[styles.stopPanelDot, { backgroundColor: color }]} />
+                <Text style={styles.stopPanelTitle} numberOfLines={1}>
+                  {selectedStop.name}
+                </Text>
+                <Pressable
+                  style={({ pressed }) => [styles.stopPanelClose, pressed && styles.pressed]}
+                  onPress={clearSelectedStop}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Durak seçimini kapat"
+                >
+                  <X size={16} color={MUTED} />
+                </Pressable>
+              </View>
+              {selectedMetaParts.length > 0 ? (
+                <Text style={styles.stopPanelMeta} numberOfLines={2}>
+                  {selectedMetaParts.join(' · ')}
+                </Text>
+              ) : null}
+              {selectedOtherRoutes.length > 0 ? (
+                <Text style={styles.stopPanelOther} numberOfLines={1}>
+                  Diğer hatlar: {selectedOtherRoutes.join(' · ')}
+                </Text>
+              ) : null}
+              <View style={styles.stopPanelActions}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.stopPanelBtn,
+                    styles.stopPanelBtnPrimary,
+                    pressed && styles.pressed
+                  ]}
+                  onPress={() => goWalkToStop(selectedStop)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${selectedStop.name} durağına yürüyerek git`}
+                >
+                  <Navigation size={14} color={BG} />
+                  <Text style={styles.stopPanelBtnPrimaryText}>Durağa git</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.stopPanelBtn, pressed && styles.pressed]}
+                  onPress={() => goStopBoard(selectedStop)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${selectedStop.name} canlı varış panosu`}
+                >
+                  <Bus size={14} color={TEXT} />
+                  <Text style={styles.stopPanelBtnText}>Nerede?</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
           {error && updatedAt == null ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{error}</Text>
@@ -1133,7 +1142,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 10,
     paddingBottom: 12,
-    marginBottom: 4
+    marginBottom: 10
   },
   stopPanelTop: {
     flexDirection: 'row',
