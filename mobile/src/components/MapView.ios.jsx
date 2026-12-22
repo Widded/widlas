@@ -1,7 +1,6 @@
 // iOS haritası: Apple Maps (react-native-maps). Android'de MapView.android.jsx (MapLibre) kullanılır.
 // Ekranlardaki ortak kullanıma uygun API: MapView (fitToCoordinates / animateToRegion), Marker, Polyline, Polygon.
 import React, { forwardRef } from 'react';
-import { Pressable } from 'react-native';
 import RNMapView, {
   Marker as RNMarker,
   Polyline as RNPolyline,
@@ -55,18 +54,16 @@ export function Marker({ coordinate, anchor, onPress, children }) {
   const items = React.Children.toArray(children).filter(Boolean);
   if (!items.length) return null;
   const node = items.length === 1 ? items[0] : <>{items}</>;
-  const content = onPress ? (
-    <Pressable onPress={() => onPress({ nativeEvent: {} })}>{node}</Pressable>
-  ) : (
-    node
-  );
+  // iOS'ta özel görünümlü marker'larda dokunma yalnızca Marker.onPress ile gelir;
+  // çocuk Pressable güvenilir çalışmaz.
   return (
     <RNMarker
       coordinate={{ latitude: lat, longitude: lon }}
       anchor={anchorFromProp(anchor)}
+      onPress={onPress}
       tracksViewChanges={false}
     >
-      {content}
+      {node}
     </RNMarker>
   );
 }
