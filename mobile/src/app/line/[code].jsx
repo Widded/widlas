@@ -507,7 +507,6 @@ export default function LineDetailScreen() {
             longitudeDelta: 0.05
           }}
           onMapReady={() => setMapReady(true)}
-          onPress={clearSelectedStop}
           onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
           {pathCoords.length > 1 && (
