@@ -443,7 +443,9 @@ export default function LineDetailScreen() {
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/lines'));
 
   const selectStopOnMap = (idx) => {
-    setSelectedStopIdx((prev) => (prev === idx ? null : idx));
+    const next = selectedStopIdx === idx ? null : idx;
+    setSelectedStopIdx(next);
+    if (next != null && compactRef.current) animateSheet(false);
   };
   const clearSelectedStop = () => setSelectedStopIdx(null);
 
@@ -661,91 +663,24 @@ export default function LineDetailScreen() {
             </>
           )}
         </MapView>
-        {!selectedStop && (
-          <Animated.View
-            style={[
-              styles.recenterWrap,
-              {
-                bottom: expandedHeight + 14,
-                transform: [{ translateY: sheetOffset }]
-              }
-            ]}
+        <Animated.View
+          style={[
+            styles.recenterWrap,
+            {
+              bottom: expandedHeight + 14,
+              transform: [{ translateY: sheetOffset }]
+            }
+          ]}
+        >
+          <Pressable
+            style={({ pressed }) => [styles.recenterBtn, pressed && styles.pressed]}
+            onPress={recenter}
+            accessibilityRole="button"
+            accessibilityLabel="Haritayı konumuma ortala"
           >
-            <Pressable
-              style={({ pressed }) => [styles.recenterBtn, pressed && styles.pressed]}
-              onPress={recenter}
-              accessibilityRole="button"
-              accessibilityLabel="Haritayı konumuma ortala"
-            >
-              <LocateFixed size={19} color={MINT_BRIGHT} />
-            </Pressable>
-          </Animated.View>
-        )}
-
-        {selectedStop && (
-          <Animated.View
-            pointerEvents="box-none"
-            style={[
-              styles.stopCardWrap,
-              {
-                bottom: expandedHeight + 14,
-                transform: [{ translateY: sheetOffset }]
-              }
-            ]}
-          >
-            <View style={styles.stopCard}>
-              <View style={styles.stopCardTop}>
-                <View style={[styles.stopCardDot, { backgroundColor: color }]} />
-                <Text style={styles.stopCardTitle} numberOfLines={1}>
-                  {selectedStop.name}
-                </Text>
-                <Pressable
-                  style={({ pressed }) => [styles.stopCardClose, pressed && styles.pressed]}
-                  onPress={clearSelectedStop}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Durak seçimini kapat"
-                >
-                  <X size={16} color={MUTED} />
-                </Pressable>
-              </View>
-              {selectedMetaParts.length > 0 ? (
-                <Text style={styles.stopCardMeta} numberOfLines={1}>
-                  {selectedMetaParts.join(' · ')}
-                </Text>
-              ) : null}
-              {selectedOtherRoutes.length > 0 ? (
-                <Text style={styles.stopCardOther} numberOfLines={1}>
-                  Diğer hatlar: {selectedOtherRoutes.join(' · ')}
-                </Text>
-              ) : null}
-              <View style={styles.stopCardActions}>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.stopCardBtn,
-                    styles.stopCardBtnPrimary,
-                    pressed && styles.pressed
-                  ]}
-                  onPress={() => goWalkToStop(selectedStop)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${selectedStop.name} durağına yürüyerek git`}
-                >
-                  <Navigation size={14} color={BG} />
-                  <Text style={styles.stopCardBtnPrimaryText}>Durağa git</Text>
-                </Pressable>
-                <Pressable
-                  style={({ pressed }) => [styles.stopCardBtn, pressed && styles.pressed]}
-                  onPress={() => goStopBoard(selectedStop)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${selectedStop.name} canlı varış panosu`}
-                >
-                  <Bus size={14} color={TEXT} />
-                  <Text style={styles.stopCardBtnText}>Nerede?</Text>
-                </Pressable>
-              </View>
-            </View>
-          </Animated.View>
-        )}
+            <LocateFixed size={19} color={MINT_BRIGHT} />
+          </Pressable>
+        </Animated.View>
       </View>
 
       <Animated.View
@@ -846,7 +781,59 @@ export default function LineDetailScreen() {
 
         {!compact ? (
           <>
-        {nearest ? (
+        {selectedStop ? (
+          <View style={styles.stopPanel}>
+            <View style={styles.stopPanelTop}>
+              <View style={[styles.stopPanelDot, { backgroundColor: color }]} />
+              <Text style={styles.stopPanelTitle} numberOfLines={1}>
+                {selectedStop.name}
+              </Text>
+              <Pressable
+                style={({ pressed }) => [styles.stopPanelClose, pressed && styles.pressed]}
+                onPress={clearSelectedStop}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Durak seçimini kapat"
+              >
+                <X size={16} color={MUTED} />
+              </Pressable>
+            </View>
+            {selectedMetaParts.length > 0 ? (
+              <Text style={styles.stopPanelMeta} numberOfLines={2}>
+                {selectedMetaParts.join(' · ')}
+              </Text>
+            ) : null}
+            {selectedOtherRoutes.length > 0 ? (
+              <Text style={styles.stopPanelOther} numberOfLines={1}>
+                Diğer hatlar: {selectedOtherRoutes.join(' · ')}
+              </Text>
+            ) : null}
+            <View style={styles.stopPanelActions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.stopPanelBtn,
+                  styles.stopPanelBtnPrimary,
+                  pressed && styles.pressed
+                ]}
+                onPress={() => goWalkToStop(selectedStop)}
+                accessibilityRole="button"
+                accessibilityLabel={`${selectedStop.name} durağına yürüyerek git`}
+              >
+                <Navigation size={14} color={BG} />
+                <Text style={styles.stopPanelBtnPrimaryText}>Durağa git</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [styles.stopPanelBtn, pressed && styles.pressed]}
+                onPress={() => goStopBoard(selectedStop)}
+                accessibilityRole="button"
+                accessibilityLabel={`${selectedStop.name} canlı varış panosu`}
+              >
+                <Bus size={14} color={TEXT} />
+                <Text style={styles.stopPanelBtnText}>Nerede?</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : nearest ? (
           <Pressable
             style={({ pressed }) => [styles.nearestWalkBtn, pressed && styles.pressed]}
             onPress={() => goWalkToStop(nearest.stop)}
@@ -1138,40 +1125,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
 
-  stopCardWrap: {
-    position: 'absolute',
-    left: 14,
-    right: 14,
-    zIndex: 15
-  },
-  stopCard: {
-    borderRadius: 18,
-    backgroundColor: 'rgba(23,29,28,0.97)',
+  stopPanel: {
+    borderRadius: 16,
+    backgroundColor: CARD,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
-    paddingHorizontal: 14,
-    paddingTop: 11,
+    borderColor: CARD_BORDER,
+    paddingHorizontal: 12,
+    paddingTop: 10,
     paddingBottom: 12,
-    shadowColor: '#000',
-    shadowOpacity: 0.4,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 10
+    marginBottom: 4
   },
-  stopCardTop: {
+  stopPanelTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9
+    gap: 8
   },
-  stopCardDot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
-  stopCardTitle: {
+  stopPanelDot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
+  stopPanelTitle: {
     flex: 1,
     minWidth: 0,
     color: TEXT,
     fontSize: 15,
     fontWeight: '800'
   },
-  stopCardClose: {
+  stopPanelClose: {
     width: 28,
     height: 28,
     borderRadius: 14,
@@ -1180,24 +1157,24 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.05)',
     flexShrink: 0
   },
-  stopCardMeta: {
+  stopPanelMeta: {
     color: MINT_BRIGHT,
     fontSize: 12.5,
     fontWeight: '700',
     marginTop: 5
   },
-  stopCardOther: {
+  stopPanelOther: {
     color: MUTED,
     fontSize: 11.5,
     fontWeight: '600',
     marginTop: 3
   },
-  stopCardActions: {
+  stopPanelActions: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 11
+    marginTop: 10
   },
-  stopCardBtn: {
+  stopPanelBtn: {
     flex: 1,
     minHeight: 40,
     borderRadius: 12,
@@ -1209,12 +1186,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)'
   },
-  stopCardBtnPrimary: {
+  stopPanelBtnPrimary: {
     backgroundColor: MINT_BRIGHT,
     borderColor: 'transparent'
   },
-  stopCardBtnPrimaryText: { color: BG, fontSize: 13, fontWeight: '800' },
-  stopCardBtnText: { color: TEXT, fontSize: 13, fontWeight: '700' },
+  stopPanelBtnPrimaryText: { color: BG, fontSize: 13, fontWeight: '800' },
+  stopPanelBtnText: { color: TEXT, fontSize: 13, fontWeight: '700' },
 
   nearestWalkBtn: {
     flexDirection: 'row',
