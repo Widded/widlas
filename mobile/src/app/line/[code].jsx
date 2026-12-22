@@ -21,7 +21,9 @@ import {
   ChevronLeft,
   ChevronRight,
   LocateFixed,
-  RefreshCw
+  Navigation,
+  RefreshCw,
+  X
 } from 'lucide-react-native';
 
 import { etusLines, allStopsDB } from '../../data/db';
@@ -156,6 +158,7 @@ export default function LineDetailScreen() {
   const [updatedAt, setUpdatedAt] = useState(null);
   const [saved, setSaved] = useState(false);
   const [compact, setCompact] = useState(false);
+  const [selectedStopIdx, setSelectedStopIdx] = useState(null);
   const { liveLocation } = useApp();
   const mapRef = useRef(null);
   const silentInFlightRef = useRef(false);
@@ -257,6 +260,11 @@ export default function LineDetailScreen() {
     return best;
   }, [stops, liveLocation]);
   const nearestStop = nearest?.stop || null;
+  const selectedStop = selectedStopIdx != null ? stops[selectedStopIdx] || null : null;
+  const selectedStopDistance =
+    selectedStop && liveLocation
+      ? haversineMeters(liveLocation.lat, liveLocation.lon, selectedStop.lat, selectedStop.lon)
+      : null;
 
   const loadLive = useCallback(
     async (silent = false) => {
@@ -364,6 +372,7 @@ export default function LineDetailScreen() {
   const changeDirection = (idx) => {
     if (idx === dirIdx) return;
     setDirIdx(idx);
+    setSelectedStopIdx(null);
     setBuses([]);
     setOfficialNear([]);
     setUpdatedAt(null);
@@ -392,6 +401,17 @@ export default function LineDetailScreen() {
     });
     return arrivals[0] || null;
   }, [line, dir, nearest, buses, officialNear, dirIdx, stopsCount]);
+
+  const selectedArrival = useMemo(() => {
+    if (!line || !dir || !selectedStop) return null;
+    const arrivals = arrivalTimesForStop({
+      buses,
+      path: dir.path,
+      targetStop: selectedStop,
+      stopCount: stopsCount || 20
+    });
+    return arrivals[0] || null;
+  }, [line, dir, selectedStop, buses, stopsCount]);
 
   if (!line) {
     return (
@@ -422,6 +442,45 @@ export default function LineDetailScreen() {
       : 'Bağlanıyor…';
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/lines'));
 
+  const selectStopOnMap = (idx) => {
+    setSelectedStopIdx((prev) => (prev === idx ? null : idx));
+  };
+  const clearSelectedStop = () => setSelectedStopIdx(null);
+
+  const goWalkToStop = (stop) => {
+    if (!stop) return;
+    router.push({
+      pathname: '/walk',
+      params: {
+        lat: String(stop.lat),
+        lon: String(stop.lon),
+        name: stop.name || 'Durak',
+        line: String(line.code),
+        color: String(color),
+        head: String(dir?.headSign || ''),
+        stopId: String(stop.id)
+      }
+    });
+  };
+
+  const goStopBoard = (stop) => {
+    if (!stop) return;
+    router.push({ pathname: '/live', params: { stopId: String(stop.id) } });
+  };
+
+  const selectedOtherRoutes = selectedStop
+    ? (selectedStop.routes || []).filter((routeCode) => routeCode !== line.code).slice(0, 4)
+    : [];
+  const selectedMetaParts = [];
+  if (selectedStopDistance != null) selectedMetaParts.push(`Size ${fmtDist(selectedStopDistance)}`);
+  if (selectedArrival) {
+    const eta = Math.max(0, Math.round(Number(selectedArrival.eta) || 0));
+    const stopsLeft = Number(selectedArrival.stopsLeft) || 0;
+    selectedMetaParts.push(stopsLeft ? `${eta} dk · ${stopsLeft} durak` : `${eta} dk`);
+  } else if (updatedAt != null && mapBuses.length === 0) {
+    selectedMetaParts.push('Canlı araç yok');
+  }
+
   return (
     <View style={styles.root}>
       <View style={[styles.headerOverlay, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
@@ -448,6 +507,7 @@ export default function LineDetailScreen() {
             longitudeDelta: 0.05
           }}
           onMapReady={() => setMapReady(true)}
+          onPress={clearSelectedStop}
           onRegionChangeComplete={(region) => setMapDelta(region.latitudeDelta)}
         >
           {pathCoords.length > 1 && (
@@ -499,6 +559,31 @@ export default function LineDetailScreen() {
           )}
           {stops.map((stop, idx) => {
             const isEndpoint = idx === 0 || idx === stops.length - 1;
+            const isSelected = selectedStopIdx === idx;
+            if (isSelected) {
+              return (
+                <Marker
+                  key={`stop_sel_${dirIdx}_${stop.id}_${idx}`}
+                  coordinate={stop.mapPos}
+                  anchor={{ x: 0.5, y: 0.5 }}
+                  onPress={() => selectStopOnMap(idx)}
+                >
+                  <View collapsable={false} style={styles.mapStopSelectedWrap}>
+                    <View
+                      collapsable={false}
+                      style={[styles.mapStopSelectedHalo, { backgroundColor: color }]}
+                    />
+                    <View
+                      collapsable={false}
+                      style={[
+                        styles.mapStopSelectedCore,
+                        { backgroundColor: color, borderColor: BG }
+                      ]}
+                    />
+                  </View>
+                </Marker>
+              );
+            }
             if (isEndpoint) {
               const isStart = idx === 0;
               return (
@@ -507,6 +592,7 @@ export default function LineDetailScreen() {
                   coordinate={stop.mapPos}
                   anchor={{ x: 0.5, y: 0.5 }}
                   tracksViewChanges={false}
+                  onPress={() => selectStopOnMap(idx)}
                 >
                   <View collapsable={false} style={styles.mapEndpoint}>
                     <View
@@ -534,6 +620,7 @@ export default function LineDetailScreen() {
                 coordinate={stop.mapPos}
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
+                onPress={() => selectStopOnMap(idx)}
               >
                 <View collapsable={false} style={styles.mapStopDotWrap}>
                   <View
@@ -575,24 +662,91 @@ export default function LineDetailScreen() {
             </>
           )}
         </MapView>
-        <Animated.View
-          style={[
-            styles.recenterWrap,
-            {
-              bottom: expandedHeight + 14,
-              transform: [{ translateY: sheetOffset }]
-            }
-          ]}
-        >
-          <Pressable
-            style={({ pressed }) => [styles.recenterBtn, pressed && styles.pressed]}
-            onPress={recenter}
-            accessibilityRole="button"
-            accessibilityLabel="Haritayı konumuma ortala"
+        {!selectedStop && (
+          <Animated.View
+            style={[
+              styles.recenterWrap,
+              {
+                bottom: expandedHeight + 14,
+                transform: [{ translateY: sheetOffset }]
+              }
+            ]}
           >
-            <LocateFixed size={19} color={MINT_BRIGHT} />
-          </Pressable>
-        </Animated.View>
+            <Pressable
+              style={({ pressed }) => [styles.recenterBtn, pressed && styles.pressed]}
+              onPress={recenter}
+              accessibilityRole="button"
+              accessibilityLabel="Haritayı konumuma ortala"
+            >
+              <LocateFixed size={19} color={MINT_BRIGHT} />
+            </Pressable>
+          </Animated.View>
+        )}
+
+        {selectedStop && (
+          <Animated.View
+            pointerEvents="box-none"
+            style={[
+              styles.stopCardWrap,
+              {
+                bottom: expandedHeight + 14,
+                transform: [{ translateY: sheetOffset }]
+              }
+            ]}
+          >
+            <View style={styles.stopCard}>
+              <View style={styles.stopCardTop}>
+                <View style={[styles.stopCardDot, { backgroundColor: color }]} />
+                <Text style={styles.stopCardTitle} numberOfLines={1}>
+                  {selectedStop.name}
+                </Text>
+                <Pressable
+                  style={({ pressed }) => [styles.stopCardClose, pressed && styles.pressed]}
+                  onPress={clearSelectedStop}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Durak seçimini kapat"
+                >
+                  <X size={16} color={MUTED} />
+                </Pressable>
+              </View>
+              {selectedMetaParts.length > 0 ? (
+                <Text style={styles.stopCardMeta} numberOfLines={1}>
+                  {selectedMetaParts.join(' · ')}
+                </Text>
+              ) : null}
+              {selectedOtherRoutes.length > 0 ? (
+                <Text style={styles.stopCardOther} numberOfLines={1}>
+                  Diğer hatlar: {selectedOtherRoutes.join(' · ')}
+                </Text>
+              ) : null}
+              <View style={styles.stopCardActions}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.stopCardBtn,
+                    styles.stopCardBtnPrimary,
+                    pressed && styles.pressed
+                  ]}
+                  onPress={() => goWalkToStop(selectedStop)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${selectedStop.name} durağına yürüyerek git`}
+                >
+                  <Navigation size={14} color={BG} />
+                  <Text style={styles.stopCardBtnPrimaryText}>Durağa git</Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.stopCardBtn, pressed && styles.pressed]}
+                  onPress={() => goStopBoard(selectedStop)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${selectedStop.name} canlı varış panosu`}
+                >
+                  <Bus size={14} color={TEXT} />
+                  <Text style={styles.stopCardBtnText}>Nerede?</Text>
+                </Pressable>
+              </View>
+            </View>
+          </Animated.View>
+        )}
       </View>
 
       <Animated.View
@@ -693,6 +847,24 @@ export default function LineDetailScreen() {
 
         {!compact ? (
           <>
+        {nearest ? (
+          <Pressable
+            style={({ pressed }) => [styles.nearestWalkBtn, pressed && styles.pressed]}
+            onPress={() => goWalkToStop(nearest.stop)}
+            accessibilityRole="button"
+            accessibilityLabel={`En yakın durağa git: ${nearest.stop.name}, ${fmtDist(nearest.distance)}`}
+          >
+            <View style={styles.nearestWalkIcon}>
+              <Navigation size={13} color={BG} />
+            </View>
+            <Text style={styles.nearestWalkText} numberOfLines={1}>
+              En yakın durağa git
+            </Text>
+            <Text style={styles.nearestWalkSub} numberOfLines={1}>
+              {nearest.stop.name} · {fmtDist(nearest.distance)}
+            </Text>
+          </Pressable>
+        ) : null}
         <View style={styles.stopsHead}>
           <Text style={styles.stopsHeadTitle}>GÜZERGAH DURAKLARI</Text>
         </View>
@@ -720,6 +892,7 @@ export default function LineDetailScreen() {
                 const isFirst = idx === 0;
                 const isLast = idx === stops.length - 1;
                 const isNearest = nearest?.idx === idx;
+                const isSelected = selectedStopIdx === idx;
                 const otherRoutes = (stop.routes || [])
                   .filter((routeCode) => routeCode !== line.code)
                   .slice(0, 3);
@@ -740,7 +913,11 @@ export default function LineDetailScreen() {
                 return (
                   <Pressable
                     key={`${stop.id}_${idx}`}
-                    style={({ pressed }) => [styles.stopRow, pressed && styles.stopRowPressed]}
+                    style={({ pressed }) => [
+                      styles.stopRow,
+                      isSelected && styles.stopRowSelected,
+                      pressed && styles.stopRowPressed
+                    ]}
                     onPress={() =>
                       router.push({
                         pathname: '/live',
@@ -772,14 +949,20 @@ export default function LineDetailScreen() {
                       <View
                         style={[
                           styles.stopMarker,
-                          isNearest
-                            ? styles.stopMarkerNearest
-                            : isFirst || isLast
-                              ? [styles.stopMarkerEndpoint, { backgroundColor: color }]
-                              : [styles.stopMarkerRegular, { borderColor: color }]
+                          isSelected
+                            ? [styles.stopMarkerSelected, { borderColor: color }]
+                            : isNearest
+                              ? styles.stopMarkerNearest
+                              : isFirst || isLast
+                                ? [styles.stopMarkerEndpoint, { backgroundColor: color }]
+                                : [styles.stopMarkerRegular, { borderColor: color }]
                         ]}
                       >
-                        {isNearest ? <View style={styles.stopMarkerCore} /> : null}
+                        {isSelected ? (
+                          <View style={[styles.stopMarkerSelectedCore, { backgroundColor: color }]} />
+                        ) : isNearest ? (
+                          <View style={styles.stopMarkerCore} />
+                        ) : null}
                       </View>
                     </View>
                     <View style={styles.stopTextWrap}>
@@ -871,13 +1054,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  mapStopDotWrap: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
+  mapStopDotWrap: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
   mapStopDot: {
     width: 14,
     height: 14,
     borderRadius: 7,
     borderWidth: 2.5,
     backgroundColor: 'rgba(15,20,19,0.95)'
+  },
+  mapStopSelectedWrap: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  mapStopSelectedHalo: {
+    position: 'absolute',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    opacity: 0.24
+  },
+  mapStopSelectedCore: {
+    width: 15,
+    height: 15,
+    borderRadius: 7.5,
+    borderWidth: 2.5
   },
   mapEndpoint: { width: 260, height: 28, alignItems: 'center', justifyContent: 'center' },
   mapEndpointDot: { width: 15, height: 15, borderRadius: 7.5, borderWidth: 2.5 },
@@ -940,6 +1137,114 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.06)',
     alignItems: 'center',
     justifyContent: 'center'
+  },
+
+  stopCardWrap: {
+    position: 'absolute',
+    left: 14,
+    right: 14,
+    zIndex: 15
+  },
+  stopCard: {
+    borderRadius: 18,
+    backgroundColor: 'rgba(23,29,28,0.97)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.09)',
+    paddingHorizontal: 14,
+    paddingTop: 11,
+    paddingBottom: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 10
+  },
+  stopCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9
+  },
+  stopCardDot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
+  stopCardTitle: {
+    flex: 1,
+    minWidth: 0,
+    color: TEXT,
+    fontSize: 15,
+    fontWeight: '800'
+  },
+  stopCardClose: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    flexShrink: 0
+  },
+  stopCardMeta: {
+    color: MINT_BRIGHT,
+    fontSize: 12.5,
+    fontWeight: '700',
+    marginTop: 5
+  },
+  stopCardOther: {
+    color: MUTED,
+    fontSize: 11.5,
+    fontWeight: '600',
+    marginTop: 3
+  },
+  stopCardActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 11
+  },
+  stopCardBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)'
+  },
+  stopCardBtnPrimary: {
+    backgroundColor: MINT_BRIGHT,
+    borderColor: 'transparent'
+  },
+  stopCardBtnPrimaryText: { color: BG, fontSize: 13, fontWeight: '800' },
+  stopCardBtnText: { color: TEXT, fontSize: 13, fontWeight: '700' },
+
+  nearestWalkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(94,234,212,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(94,234,212,0.24)',
+    marginBottom: 4
+  },
+  nearestWalkIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: MINT_BRIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  nearestWalkText: { color: TEXT, fontSize: 13, fontWeight: '800' },
+  nearestWalkSub: {
+    flex: 1,
+    color: MUTED,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'right'
   },
 
   sheet: {
@@ -1084,6 +1389,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14
   },
   stopRowPressed: { backgroundColor: 'rgba(255,255,255,0.035)' },
+  stopRowSelected: { backgroundColor: 'rgba(94,234,212,0.07)' },
   stopMarkerCol: { width: 22, alignItems: 'center', justifyContent: 'center' },
   stopLine: { position: 'absolute', left: 10, width: 2, opacity: 0.55 },
   stopLineTop: { top: 0, height: '50%' },
@@ -1104,6 +1410,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(94,234,212,0.24)'
   },
   stopMarkerCore: { width: 9, height: 9, borderRadius: 5, backgroundColor: MINT_BRIGHT },
+  stopMarkerSelected: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    backgroundColor: CARD
+  },
+  stopMarkerSelectedCore: { width: 8, height: 8, borderRadius: 4 },
   stopTextWrap: { flex: 1, minWidth: 0, justifyContent: 'center', paddingVertical: 11 },
   stopChevron: { justifyContent: 'center' },
   stopName: { color: TEXT, fontSize: 15, fontWeight: '700', lineHeight: 19 },
